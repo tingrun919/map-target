@@ -175,10 +175,13 @@ var Extraction = {
         // 把 JS mask 数组转成 OpenCV Mat
         maskMat = cv.matFromArray(h, w, cv.CV_8UC1, maskArray);
 
-        // 膨胀连接断线
+        // 开运算：先腐蚀断开噪音桥，再膨胀连接主线
         kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+        var eroded = new cv.Mat();
+        cv.erode(maskMat, eroded, kernel, new cv.Point(-1, -1), 1);
         dilated = new cv.Mat();
-        cv.dilate(maskMat, dilated, kernel, new cv.Point(-1, -1), 2);
+        cv.dilate(eroded, dilated, kernel, new cv.Point(-1, -1), 2);
+        eroded.delete();
 
         // 找轮廓，只取最大的
         contours = new cv.MatVector();
