@@ -55,7 +55,7 @@ var Editing = {
 
     document.getElementById('next-btn').disabled = false;
     document.getElementById('edit-hint').textContent =
-      '拖拽顶点移动 | 点击边中点添加顶点 | 双击顶点删除 | leaflet.draw 原生编辑';
+      '点击左侧 ✏️ 编辑按钮进入编辑模式 | 拖拽顶点 | 点击边中点添加 | 点击顶点按Delete删除';
   },
 
   // ========== 顶点合并 ==========
@@ -92,19 +92,19 @@ var Editing = {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   },
 
-  // ========== 可编辑图层 ==========
+  // ========== 可编辑图层 (leaflet.draw) ==========
 
   setupEditLayers: function() {
     var map = AppState.mapInstance;
     Editing.editLayers = [];
 
-    // 先用 draw control 拿到编辑能力，然后隐藏工具栏
     var drawnItems = MapModule.getDrawnItems(map);
     drawnItems.clearLayers();
 
+    // 创建 draw control（仅编辑，不绘制）
     if (!Editing._drawControl) {
       Editing._drawControl = new L.Control.Draw({
-        draw: false,  // 禁用绘制工具
+        draw: false,
         edit: { featureGroup: drawnItems },
       });
       map.addControl(Editing._drawControl);
@@ -121,41 +121,21 @@ var Editing = {
         latlngs.push([coords[j][1], coords[j][0]]);
       }
 
-      var isSelected = (i === Editing.currentFeatureIndex);
       var polygon = L.polygon(latlngs, {
-        color: isSelected ? '#ff6b35' : '#1a73e8',
-        weight: isSelected ? 3 : 2,
-        fillColor: isSelected ? '#ff6b35' : '#1a73e8',
-        fillOpacity: isSelected ? 0.3 : 0.15,
+        color: '#1a73e8', weight: 2, fillColor: '#1a73e8', fillOpacity: 0.15,
       });
-
       drawnItems.addLayer(polygon);
-
-      // 点击选中
-      polygon.on('click', function() {
-        if (Editing._syncing) return;
-        Editing.currentFeatureIndex = i;
-        Editing._syncThenRedraw();
-      });
-
       polygon._featureIndex = i;
       Editing.editLayers.push(polygon);
     }
 
-    // 保存 FeatureGroup 引用
-    MapModule.getDrawnItems(map); // 确保存在
-
-    // 监听编辑事件同步回 AppState
-    map.on(L.Draw.Event.EDITED, function() { Editing._syncing = true; Editing.syncFromLayers(); Editing._syncing = false; });
-    map.on(L.Draw.Event.DELETED, function() { Editing._syncing = true; Editing.syncFromLayers(); Editing._syncing = false; });
-
-    // 显示编辑工具栏（仅编辑按钮）
-    document.querySelector('.leaflet-draw-edit-edit')?.click();
-  },
-
-  _syncThenRedraw: function() {
-    Editing.syncFromLayers();
-    Editing.setupEditLayers();
+    // 编辑/删除事件 → 同步回 AppState
+    map.on(L.Draw.Event.EDITED, function() {
+      Editing.syncFromLayers();
+    });
+    map.on(L.Draw.Event.DELETED, function() {
+      Editing.syncFromLayers();
+    });
   },
 
   syncFromLayers: function() {
@@ -192,14 +172,13 @@ var Editing = {
   // ========== 删除多边形 ==========
 
   deleteCurrentPolygon: function() {
-    if (Editing.editLayers.length <= 1) {
-      alert('至少保留一个多边形');
-      return;
-    }
-    var map = AppState.mapInstance;
-    map.removeLayer(Editing.editLayers[Editing.currentFeatureIndex]);
-    Editing.editLayers.splice(Editing.currentFeatureIndex, 1);
-    Editing.currentFeatureIndex = Math.min(Editing.currentFeatureIndex, Editing.editLayers.length - 1);
+    var drawnItems = MapModule.getDrawnItems(AppState.mapInstance);
+    if (!drawnItems) return;
+    var layers = drawnItems.getLayers();
+    if (layers.length <= 1) { alert('至少保留一个多边形'); return; }
+    // 删除最后一个（leaflet.draw 工具栏的删除按钮更好用）
+    drawnItems.removeLayer(layers[layers.length - 1]);
+    Editing.editLayers.pop();
     Editing.syncFromLayers();
     Editing.setupEditLayers();
   },
