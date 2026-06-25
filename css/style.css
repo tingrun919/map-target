@@ -64,6 +64,7 @@ body {
 .mode-tab:not(.active):hover { background: #e8e8e8; }
 .mode-panel { display: flex; gap: 12px; align-items: center; }
 #extract-status { font-size: 12px; color: #888; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.opacity-label { font-size: 13px; color: #666; display: flex; align-items: center; gap: 4px; }
 
 /* 手动绘制时光标样式 */
 .extract-crosshair { cursor: crosshair !important; }

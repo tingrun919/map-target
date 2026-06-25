@@ -3,6 +3,7 @@
 
 var Extraction = {
   overlays: [],
+  imageOverlay: null,     // 图片叠层引用（用于透明度调整）
   mode: 'auto',           // 'auto' | 'manual'
   drawPoints: [],         // 手动绘制中的顶点 [lng, lat]
   drawMarkers: [],        // 手动绘制中的地图标记
@@ -26,7 +27,10 @@ var Extraction = {
     ];
     MapModule.fitBounds(map, corners);
 
-    MapModule.createImageOverlay(map, AppState.image.dataUrl, AppState.image.width, AppState.image.height, corners, {opacity: 0.3});
+    Extraction.imageOverlay = MapModule.createImageOverlay(
+      map, AppState.image.dataUrl, AppState.image.width, AppState.image.height,
+      corners, {opacity: 0.3}
+    );
 
     // 重置状态
     Extraction.mode = 'auto';
@@ -37,6 +41,17 @@ var Extraction = {
 
     Extraction.bindEvents();
     Extraction.switchMode('auto');
+
+    // 透明度滑块
+    var opacitySlider = document.getElementById('extract-opacity-slider');
+    if (opacitySlider) {
+      opacitySlider.value = 30;
+      opacitySlider.addEventListener('input', function() {
+        if (Extraction.imageOverlay) {
+          Extraction.imageOverlay.setOpacity(parseInt(this.value) / 100);
+        }
+      });
+    }
 
     document.getElementById('extract-status').textContent = '选择模式：自动提取 或 手动绘制';
     document.getElementById('next-btn').disabled = (AppState.features.features.length === 0);
@@ -233,75 +248,87 @@ var Extraction = {
   },
 
   /**
-   * 红色通道过滤：HSV 空间提取红色像素，其余像素置白
+   * 红色提取：计算"红色强度" 2*R - G - B, clamp 到 0-255
+   * 红色越纯 → 值越大 → Canny 越容易抓
+   * 白纸 (R=G=B) → 0; 黑字 (全黑) → 0; 蓝印 (B高) → 负值→0
+   * 比 HSV inRange 更鲁棒，不需要精确阈值
    */
   _filterRedColor: function(src) {
     try {
-      var hsv = new cv.Mat();
+      var channels = new cv.MatVector();
+      cv.split(src, channels);
+      var r = channels.get(0);  // R
+      var g = channels.get(1);  // G
+      var b = channels.get(2);  // B
 
-      // RGBA → BGR → HSV（两步转换比 RGBA→RGB→HSV 更可靠）
-      var bgr = new cv.Mat();
-      cv.cvtColor(src, bgr, cv.COLOR_RGBA2BGR);
-      cv.cvtColor(bgr, hsv, cv.COLOR_BGR2HSV);
-      bgr.delete();
+      // redness = 2*R - G - B
+      var r2 = new cv.Mat();
+      cv.multiply(r, 2, r2);
+      var redness = new cv.Mat();
+      cv.subtract(r2, g, redness);
+      cv.subtract(redness, b, redness);
 
-      // 红色在 HSV 中分布在 H 低值和高值两端（0-10, 160-180）
-      var mask1 = new cv.Mat();
-      var mask2 = new cv.Mat();
-      var mask = new cv.Mat();
+      // clamp 到 0-255
+      var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
+      cv.max(redness, zero, redness);
+      var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
+      cv.min(redness, max255, redness);
 
-      var lower1 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [0, 50, 50, 0]);
-      var upper1 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [10, 255, 255, 0]);
-      cv.inRange(hsv, lower1, upper1, mask1);
-
-      var lower2 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [160, 50, 50, 0]);
-      var upper2 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [180, 255, 255, 0]);
-      cv.inRange(hsv, lower2, upper2, mask2);
-
-      cv.bitwise_or(mask1, mask2, mask);
-
-      // 非红色区域置白
-      var invMask = new cv.Mat();
-      cv.bitwise_not(mask, invMask);
-      var white = new cv.Mat(src.rows, src.cols, src.type(), [255, 255, 255, 255]);
-      white.copyTo(src, invMask);
+      // 将 redness 写回三个通道 → 灰度图供 Canny 处理
+      var merged = new cv.MatVector();
+      merged.push_back(redness);
+      merged.push_back(redness.clone());
+      merged.push_back(redness.clone());
+      merged.push_back(channels.get(3)); // alpha 保留
+      cv.merge(merged, src);
 
       // 清理
-      hsv.delete(); mask1.delete(); mask2.delete(); mask.delete();
-      lower1.delete(); upper1.delete(); lower2.delete(); upper2.delete();
-      white.delete(); invMask.delete();
+      for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
+      channels.delete();
+      r2.delete(); redness.delete(); zero.delete(); max255.delete();
+      merged.get(0).delete(); merged.get(1).delete(); merged.get(2).delete();
+      merged.delete();
     } catch (e) {
-      console.warn('红色过滤失败，使用灰度提取: ' + e.message);
-      // 出错时回退：不做颜色过滤，后续会直接灰度化
+      console.warn('红色过滤失败，回退到灰度: ' + e.message);
     }
   },
 
   /**
-   * 蓝色通道过滤
+   * 蓝色提取：2*B - R - G
    */
   _filterBlueColor: function(src) {
     try {
-      var hsv = new cv.Mat();
+      var channels = new cv.MatVector();
+      cv.split(src, channels);
+      var r = channels.get(0);
+      var g = channels.get(1);
+      var b = channels.get(2);
 
-      var bgr = new cv.Mat();
-      cv.cvtColor(src, bgr, cv.COLOR_RGBA2BGR);
-      cv.cvtColor(bgr, hsv, cv.COLOR_BGR2HSV);
-      bgr.delete();
+      var b2 = new cv.Mat();
+      cv.multiply(b, 2, b2);
+      var blueness = new cv.Mat();
+      cv.subtract(b2, r, blueness);
+      cv.subtract(blueness, g, blueness);
 
-      var mask = new cv.Mat();
-      var lower = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [100, 50, 50, 0]);
-      var upper = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [130, 255, 255, 0]);
-      cv.inRange(hsv, lower, upper, mask);
+      var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
+      cv.max(blueness, zero, blueness);
+      var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
+      cv.min(blueness, max255, blueness);
 
-      var invMask = new cv.Mat();
-      cv.bitwise_not(mask, invMask);
-      var white = new cv.Mat(src.rows, src.cols, src.type(), [255, 255, 255, 255]);
-      white.copyTo(src, invMask);
+      var merged = new cv.MatVector();
+      merged.push_back(blueness);
+      merged.push_back(blueness.clone());
+      merged.push_back(blueness.clone());
+      merged.push_back(channels.get(3));
+      cv.merge(merged, src);
 
-      hsv.delete(); mask.delete(); lower.delete(); upper.delete();
-      white.delete(); invMask.delete();
+      for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
+      channels.delete();
+      b2.delete(); blueness.delete(); zero.delete(); max255.delete();
+      merged.get(0).delete(); merged.get(1).delete(); merged.get(2).delete();
+      merged.delete();
     } catch (e) {
-      console.warn('蓝色过滤失败，使用灰度提取: ' + e.message);
+      console.warn('蓝色过滤失败，回退到灰度: ' + e.message);
     }
   },
 
