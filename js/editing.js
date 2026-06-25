@@ -224,7 +224,7 @@ var Editing = {
         lngLat = new T.LngLat(snapped.lng, snapped.lat);
       }
 
-      circle.setCenter(lngLat);
+      circle.setLngLat(lngLat);
 
       var idx = circle._vertexIndex;
       var coords = AppState.features.features[Editing.currentFeatureIndex].geometry.coordinates[0];

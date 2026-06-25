@@ -15,9 +15,9 @@ var MapModule = {
       container.style.height = '400px';
     }
 
-    var map = new T.Map(containerId);
-    map.centerAndZoom(new T.LngLat(104.066, 30.573), 13); // 默认成都中心
-    map.enableScrollWheelZoom();
+   var map = new T.Map(containerId);
+   map.centerAndZoom(new T.LngLat(120.5299758911, 32.0781383534), 13);
+   map.enableScrollWheelZoom();
 
     return map;
   },
@@ -55,6 +55,13 @@ var MapModule = {
    */
   clearOverlays: function(map) {
     map.clearOverLays();
+    // 移除自定义图片叠加（CSS transform 方式）
+    if (MapModule._imageOverlays) {
+      var id = map.getContainer().id;
+      if (MapModule._imageOverlays[id]) {
+        MapModule._imageOverlays[id].remove();
+      }
+    }
   },
 
   /**
@@ -146,5 +153,77 @@ var MapModule = {
     var sw = new T.LngLat(minLng, minLat);
     var ne = new T.LngLat(maxLng, maxLat);
     map.setViewport([sw, ne]);
+  },
+
+  /**
+   * 在天地图 v4 上叠加图片（CSS transform 实现，替代不存在的 T.ImageOverlay）
+   * @param {Object} map - 天地图实例
+   * @param {string} imageUrl - 图片 data URL
+   * @param {number} w - 图片宽度(px)
+   * @param {number} h - 图片高度(px)
+   * @param {Array} corners - 4 个角点 [{lng, lat}, ...] 顺序: 左上, 右上, 右下, 左下
+   * @param {Object} [options] - 选项
+   * @param {number} [options.opacity=0.5] - 透明度
+   * @returns {Object} { setOpacity, remove }
+   */
+  createImageOverlay: function(map, imageUrl, w, h, corners, options) {
+    options = options || {};
+    var opacity = options.opacity !== undefined ? options.opacity : 0.5;
+
+    MapModule._imageOverlays = MapModule._imageOverlays || {};
+    var containerId = map.getContainer().id;
+    if (MapModule._imageOverlays[containerId]) {
+      MapModule._imageOverlays[containerId].remove();
+    }
+
+    var div = document.createElement('div');
+    div.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:5;transform-origin:0 0;';
+
+    var img = document.createElement('img');
+    img.src = imageUrl;
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    img.style.opacity = opacity;
+    div.appendChild(img);
+
+    var container = map.getContainer();
+    container.appendChild(div);
+
+    function update() {
+      if (!map.lngLatToContainerPoint) return;
+      var tl = map.lngLatToContainerPoint(new T.LngLat(corners[0].lng, corners[0].lat));
+      var tr = map.lngLatToContainerPoint(new T.LngLat(corners[1].lng, corners[1].lat));
+      var bl = map.lngLatToContainerPoint(new T.LngLat(corners[3].lng, corners[3].lat));
+
+      var a = (tr.x - tl.x) / w;
+      var b = (tr.y - tl.y) / w;
+      var c = (bl.x - tl.x) / h;
+      var d = (bl.y - tl.y) / h;
+
+      div.style.transform = 'matrix(' + a + ',' + b + ',' + c + ',' + d + ',' + tl.x + ',' + tl.y + ')';
+    }
+
+    map.on('moveend', update);
+    map.on('zoomend', update);
+    map.on('dragend', update);
+    update();
+
+    var overlay = {
+      setOpacity: function(val) {
+        img.style.opacity = val;
+      },
+      remove: function() {
+        map.off('moveend', update);
+        map.off('zoomend', update);
+        map.off('dragend', update);
+        if (div.parentNode) {
+          container.removeChild(div);
+        }
+        delete MapModule._imageOverlays[containerId];
+      }
+    };
+
+    MapModule._imageOverlays[containerId] = overlay;
+    return overlay;
   }
 };
