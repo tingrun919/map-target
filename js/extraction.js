@@ -262,8 +262,8 @@ var Extraction = {
   },
 
   /**
-   * 计算红色强度灰度图: 2*R - G - B, clamp 0-255
-   * 全部使用 Mat+Mat 运算，避免 OpenCV.js 不支持标量
+   * 计算红色强度灰度图: 2*R - G - B
+   * CV_16SC1 运算防溢出, convertTo(CV_8UC1) 自动饱和到 0-255
    */
   _computeRedness: function(src, dst) {
     var channels = new cv.MatVector();
@@ -272,28 +272,22 @@ var Extraction = {
     var g = channels.get(1);
     var b = channels.get(2);
 
-    // 转 CV_16SC1 防溢出 (R+R 可能 >255)
+    // 转 CV_16SC1 防溢出
     var r16 = new cv.Mat(); r.convertTo(r16, cv.CV_16SC1);
     var g16 = new cv.Mat(); g.convertTo(g16, cv.CV_16SC1);
     var b16 = new cv.Mat(); b.convertTo(b16, cv.CV_16SC1);
 
-    // redness16 = R + R - G - B = 2R - G - B
-    cv.add(r16, r16, r16);   // r16 = 2R
-    cv.subtract(r16, g16, r16); // r16 = 2R - G
-    cv.subtract(r16, b16, r16); // r16 = 2R - G - B
+    // redness16 = R + R - G - B
+    cv.add(r16, r16, r16);
+    cv.subtract(r16, g16, r16);
+    cv.subtract(r16, b16, r16);
 
-    // clamp: threshold(TRUNC) 裁剪 >255, threshold(TOZERO) 裁剪 <0
-    var max255_16 = new cv.Mat(src.rows, src.cols, cv.CV_16SC1, [255]);
-    cv.min(r16, max255_16, r16);          // cap at 255
-    var zero16 = new cv.Mat(src.rows, src.cols, cv.CV_16SC1, [0]);
-    cv.max(r16, zero16, r16);             // floor at 0
-
-    r16.convertTo(dst, cv.CV_8UC1);       // 回 CV_8UC1
+    // convertTo CV_8UC1 自动饱和: <0→0, >255→255
+    r16.convertTo(dst, cv.CV_8UC1);
 
     for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
     channels.delete();
     r16.delete(); g16.delete(); b16.delete();
-    max255_16.delete(); zero16.delete();
   },
 
   /**
@@ -310,21 +304,15 @@ var Extraction = {
     var g16 = new cv.Mat(); g.convertTo(g16, cv.CV_16SC1);
     var b16 = new cv.Mat(); b.convertTo(b16, cv.CV_16SC1);
 
-    cv.add(b16, b16, b16);   // 2B
-    cv.subtract(b16, r16, b16); // 2B - R
-    cv.subtract(b16, g16, b16); // 2B - R - G
-
-    var max255_16 = new cv.Mat(src.rows, src.cols, cv.CV_16SC1, [255]);
-    cv.min(b16, max255_16, b16);
-    var zero16 = new cv.Mat(src.rows, src.cols, cv.CV_16SC1, [0]);
-    cv.max(b16, zero16, b16);
+    cv.add(b16, b16, b16);
+    cv.subtract(b16, r16, b16);
+    cv.subtract(b16, g16, b16);
 
     b16.convertTo(dst, cv.CV_8UC1);
 
     for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
     channels.delete();
     r16.delete(); g16.delete(); b16.delete();
-    max255_16.delete(); zero16.delete();
   },
 
   /**
