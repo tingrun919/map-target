@@ -3,6 +3,12 @@
 
 var Extraction = {
   overlays: [],
+  mode: 'auto',           // 'auto' | 'manual'
+  drawPoints: [],         // 手动绘制中的顶点 [lng, lat]
+  drawMarkers: [],        // 手动绘制中的地图标记
+  drawPolyline: null,     // 手动绘制中的半透明预览线
+  isDrawing: false,
+  _eventsBound: false,    // 防止重复绑定事件
 
   init: function() {
     var map = AppState.mapInstance;
@@ -20,24 +26,68 @@ var Extraction = {
     ];
     MapModule.fitBounds(map, corners);
 
-    // 叠加图片
-    var bounds = new T.LngLatBounds();
-    bounds.extend(new T.LngLat(corners[0].lng, corners[0].lat));
-    bounds.extend(new T.LngLat(corners[2].lng, corners[2].lat));
-    var imgOverlay = new T.ImageOverlay(AppState.image.dataUrl, bounds, {opacity: 0.3});
-    map.addOverLay(imgOverlay);
+    MapModule.createImageOverlay(map, AppState.image.dataUrl, AppState.image.width, AppState.image.height, corners, {opacity: 0.3});
 
-    // 绑定提取按钮
+    // 重置状态
+    Extraction.mode = 'auto';
+    Extraction.drawPoints = [];
+    Extraction.drawMarkers = [];
+    Extraction.drawPolyline = null;
+    Extraction.isDrawing = false;
+
+    Extraction.bindEvents();
+    Extraction.switchMode('auto');
+
+    document.getElementById('extract-status').textContent = '选择模式：自动提取 或 手动绘制';
+    document.getElementById('next-btn').disabled = (AppState.features.features.length === 0);
+  },
+
+  bindEvents: function() {
+    if (Extraction._eventsBound) return; // 只绑定一次，避免重复监听
+    Extraction._eventsBound = true;
+
+    // 模式切换
+    document.getElementById('mode-auto').addEventListener('click', function() {
+      Extraction.switchMode('auto');
+    });
+    document.getElementById('mode-manual').addEventListener('click', function() {
+      Extraction.switchMode('manual');
+    });
+
+    // 自动提取按钮
     document.getElementById('extract-btn').addEventListener('click', Extraction.runExtraction);
 
-    // 绑定阈值滑块
+    // Canny 滑块
     document.getElementById('canny-slider').addEventListener('input', function() {
       document.getElementById('extract-status').textContent =
         'Canny 阈值: ' + this.value + '（调整后点击"提取边界"重试）';
     });
 
-    document.getElementById('extract-btn').disabled = false;
+    // 手动绘制按钮
+    document.getElementById('draw-start-btn').addEventListener('click', Extraction.startDrawing);
+    document.getElementById('draw-finish-btn').addEventListener('click', Extraction.finishDrawing);
+    document.getElementById('draw-cancel-btn').addEventListener('click', Extraction.cancelDrawing);
   },
+
+  // ============ 模式切换 ============
+
+  switchMode: function(mode) {
+    Extraction.mode = mode;
+
+    document.getElementById('mode-auto').classList.toggle('active', mode === 'auto');
+    document.getElementById('mode-manual').classList.toggle('active', mode === 'manual');
+    document.getElementById('auto-controls').classList.toggle('hidden', mode !== 'auto');
+    document.getElementById('manual-controls').classList.toggle('hidden', mode !== 'manual');
+
+    if (mode === 'auto') {
+      Extraction.cancelDrawing();
+      document.getElementById('extract-status').textContent = '点击「提取边界」从图片中提取多边形';
+    } else {
+      document.getElementById('extract-status').textContent = '点击「开始绘制」在地图上描画边界';
+    }
+  },
+
+  // ============ 自动提取（改进版） ============
 
   runExtraction: function() {
     var status = document.getElementById('extract-status');
@@ -46,10 +96,8 @@ var Extraction = {
     setTimeout(function() {
       try {
         var img = new Image();
-        img.onerror = function() { console.error('图片加载失败'); };
-        img.onload = function() {
-          Extraction.processImage(img);
-        };
+        img.onerror = function() { status.textContent = '图片加载失败'; };
+        img.onload = function() { Extraction.processImage(img); };
         img.src = AppState.image.dataUrl;
       } catch (e) {
         status.textContent = 'OpenCV 处理失败: ' + e.message;
@@ -60,8 +108,8 @@ var Extraction = {
   processImage: function(img) {
     var status = document.getElementById('extract-status');
     var cannyThreshold = parseInt(document.getElementById('canny-slider').value);
+    var targetColor = document.getElementById('target-color').value;
 
-    // 创建 canvas 获取 ImageData
     var canvas = document.createElement('canvas');
     canvas.width = img.width;
     canvas.height = img.height;
@@ -69,10 +117,17 @@ var Extraction = {
     ctx.drawImage(img, 0, 0);
     var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    // OpenCV.js 处理管线
     var src, gray, blurred, edges, closed, kernel, contours, hierarchy;
     try {
       src = cv.matFromImageData(imageData);
+
+      if (targetColor === 'red') {
+        // 红色线条提取：HSV 颜色空间过滤红色区域
+        Extraction._filterRedColor(src);
+      } else if (targetColor === 'blue') {
+        Extraction._filterBlueColor(src);
+      }
+      // 黑色 → 直接灰度化即可
 
       // 1. 灰度化
       gray = new cv.Mat();
@@ -98,7 +153,8 @@ var Extraction = {
 
       // 6. 转换为 GeoJSON 多边形
       AppState.features.features = [];
-      var minArea = (img.width * img.height) * 0.001;
+      var minArea = (img.width * img.height) * 0.0005; // 0.05% 最小面积
+      var borderMargin = 5; // 图片边框容差像素
 
       for (var i = 0; i < contours.size(); i++) {
         var contour = contours.get(i);
@@ -106,12 +162,15 @@ var Extraction = {
 
         if (area < minArea) continue;
 
+        // 检查是否触碰图片边框（整张图的边框应该忽略）
+        if (Extraction._touchesBorder(contour, img.width, img.height, borderMargin)) continue;
+
         // Douglas-Peucker 多边形近似
         var epsilon = 0.005 * cv.arcLength(contour, true);
         var approx = new cv.Mat();
         cv.approxPolyDP(contour, approx, epsilon, true);
 
-        // 提取顶点坐标 -> 地理坐标
+        // 提取顶点坐标 → 地理坐标
         var coords = [];
         for (var j = 0; j < approx.rows; j++) {
           var px = approx.data32S[j * 2];
@@ -121,7 +180,6 @@ var Extraction = {
         }
 
         if (coords.length >= 3) {
-          // 闭合多边形
           if (coords[0][0] !== coords[coords.length - 1][0] ||
               coords[0][1] !== coords[coords.length - 1][1]) {
             coords.push([coords[0][0], coords[0][1]]);
@@ -152,16 +210,82 @@ var Extraction = {
       if (hierarchy) hierarchy.delete();
     }
 
-    // 显示结果
     Extraction.showResults();
 
     var count = AppState.features.features.length;
     if (count === 0) {
-      status.textContent = '未提取到边界，请降低阈值后重试';
+      status.textContent = '未提取到边界，请降低阈值或切换颜色后重试';
     } else {
       status.textContent = '已提取 ' + count + ' 个边界多边形';
       document.getElementById('next-btn').disabled = false;
     }
+  },
+
+  /**
+   * 红色通道过滤：HSV 空间提取红色像素，其余像素置白
+   */
+  _filterRedColor: function(src) {
+    var hsv = new cv.Mat();
+    cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+
+    // 红色在 HSV 中分布在低值和高值两端（0-10, 160-180）
+    var mask1 = new cv.Mat();
+    var mask2 = new cv.Mat();
+    var mask = new cv.Mat();
+
+    // H 0-10, S 50-255, V 50-255
+    var lower1 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [0, 50, 50, 0]);
+    var upper1 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [10, 255, 255, 0]);
+    cv.inRange(hsv, lower1, upper1, mask1);
+
+    // H 160-180, S 50-255, V 50-255
+    var lower2 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [160, 50, 50, 0]);
+    var upper2 = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [180, 255, 255, 0]);
+    cv.inRange(hsv, lower2, upper2, mask2);
+
+    cv.bitwise_or(mask1, mask2, mask);
+
+    // 非红色区域置白（背景）
+    var white = new cv.Mat(src.rows, src.cols, src.type(), [255, 255, 255, 255]);
+    white.copyTo(src, cv.bitwise_not(mask));
+
+    hsv.delete(); mask1.delete(); mask2.delete(); mask.delete();
+    lower1.delete(); upper1.delete(); lower2.delete(); upper2.delete();
+    white.delete();
+  },
+
+  /**
+   * 蓝色通道过滤
+   */
+  _filterBlueColor: function(src) {
+    var hsv = new cv.Mat();
+    cv.cvtColor(src, hsv, cv.COLOR_RGBA2RGB);
+    cv.cvtColor(hsv, hsv, cv.COLOR_RGB2HSV);
+
+    var mask = new cv.Mat();
+    var lower = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [100, 50, 50, 0]);
+    var upper = new cv.Mat(hsv.rows, hsv.cols, hsv.type(), [130, 255, 255, 0]);
+    cv.inRange(hsv, lower, upper, mask);
+
+    var white = new cv.Mat(src.rows, src.cols, src.type(), [255, 255, 255, 255]);
+    white.copyTo(src, cv.bitwise_not(mask));
+
+    hsv.delete(); mask.delete(); lower.delete(); upper.delete(); white.delete();
+  },
+
+  /**
+   * 检查轮廓是否触碰图片边框
+   */
+  _touchesBorder: function(contour, imgW, imgH, margin) {
+    for (var i = 0; i < contour.rows; i++) {
+      var x = contour.data32S[i * 2];
+      var y = contour.data32S[i * 2 + 1];
+      if (x <= margin || x >= imgW - margin || y <= margin || y >= imgH - margin) {
+        return true;
+      }
+    }
+    return false;
   },
 
   showResults: function() {
@@ -177,5 +301,231 @@ var Extraction = {
       strokeColor: '#1a73e8',
       strokeWeight: 2
     });
+  },
+
+  // ============ 手动绘制 ============
+
+  startDrawing: function() {
+    var map = AppState.mapInstance;
+    if (!map) return;
+
+    Extraction.isDrawing = true;
+    Extraction.drawPoints = [];
+    Extraction.clearDrawMarkers();
+
+    // 更改地图光标
+    var container = map.getContainer();
+    container.classList.add('extract-crosshair');
+
+    // 绑定地图点击事件
+    map.addEventListener('click', Extraction.onMapClick);
+
+    document.getElementById('draw-start-btn').disabled = true;
+    document.getElementById('draw-finish-btn').disabled = true;
+    document.getElementById('draw-cancel-btn').disabled = false;
+    document.getElementById('extract-status').textContent = '请在地图上点击添加顶点，点「完成多边形」闭合';
+  },
+
+  onMapClick: function(e) {
+    if (!Extraction.isDrawing) return;
+
+    var lng = e.lnglat.getLng();
+    var lat = e.lnglat.getLat();
+
+    // 检查是否有吸附目标
+    var snapped = Extraction.trySnap(lng, lat);
+    if (snapped) {
+      lng = snapped.lng;
+      lat = snapped.lat;
+    }
+
+    Extraction.drawPoints.push([lng, lat]);
+
+    // 绘制顶点标记
+    var map = AppState.mapInstance;
+    var marker = new T.Circle(new T.LngLat(lng, lat), 5, {
+      color: '#ff6b35',
+      fillColor: '#ffffff',
+      weight: 2,
+      opacity: 1,
+      fillOpacity: 1
+    });
+    map.addOverLay(marker);
+    Extraction.drawMarkers.push(marker);
+
+    // 更新预览线（≥2个点时显示）
+    Extraction.updateDrawPreview();
+
+    // 更新按钮状态
+    document.getElementById('draw-finish-btn').disabled = (Extraction.drawPoints.length < 3);
+    document.getElementById('extract-status').textContent =
+      '已添加 ' + Extraction.drawPoints.length + ' 个顶点' +
+      (Extraction.drawPoints.length < 3 ? '（至少需要 3 个顶点）' : '，可以完成多边形');
+  },
+
+  trySnap: function(lng, lat) {
+    // 复用编辑模块的边缘吸附逻辑：反算图片坐标，在 edgeMap 中找最近边缘点
+    var imgPt = Affine.geoToImage(lng, lat, AppState.transformMatrix);
+    if (!imgPt) return null;
+
+    if (!AppState._edgeMap) {
+      // 首次绘制时构建边缘图
+      Extraction._buildEdgeMapSync();
+    }
+    if (!AppState._edgeMap) return null;
+
+    var threshold = 15;
+    var x = Math.round(imgPt.imageX), y = Math.round(imgPt.imageY);
+    var edgeData = AppState._edgeMap;
+    var bestX = x, bestY = y, bestDist = threshold * threshold;
+
+    for (var dy = -threshold; dy <= threshold; dy++) {
+      for (var dx = -threshold; dx <= threshold; dx++) {
+        var nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= edgeData.width || ny >= edgeData.height) continue;
+        var idx = (ny * edgeData.width + nx) * 4;
+        if (edgeData.data[idx] > 128) {
+          var dist = dx * dx + dy * dy;
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestX = nx;
+            bestY = ny;
+          }
+        }
+      }
+    }
+
+    if (bestX === x && bestY === y) return null;
+    return Affine.imageToGeo(bestX, bestY, AppState.transformMatrix);
+  },
+
+  /**
+   * 构建边缘图（同步版本，适用于手动绘制模式）
+   * 在首次调用 trySnap 时同步构建一次
+   */
+  _buildEdgeMapSync: function() {
+    // 如果已有，不重复构建
+    if (AppState._edgeMap) return;
+
+    // 同步方式：用 Image 加载然后用 OpenCV 处理
+    // 但需要在 init 时就提前构建，这里做个标记
+    // 简化实现：直接读取已加载的图片 dataUrl，在 canvas 上绘制
+    var img = new Image();
+    img.onload = function() {
+      var canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      var ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+      var src = cv.matFromImageData(imageData);
+      var gray = new cv.Mat();
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      var edges = new cv.Mat();
+      cv.Canny(gray, edges, 50, 150);
+
+      var edgeCanvas = document.createElement('canvas');
+      edgeCanvas.width = edges.cols;
+      edgeCanvas.height = edges.rows;
+      cv.imshow(edgeCanvas, edges);
+      AppState._edgeMap = edgeCanvas.getContext('2d').getImageData(0, 0, edgeCanvas.width, edgeCanvas.height);
+
+      src.delete(); gray.delete(); edges.delete();
+    };
+    img.src = AppState.image.dataUrl;
+  },
+
+  updateDrawPreview: function() {
+    var map = AppState.mapInstance;
+
+    // 清除旧预览线
+    if (Extraction.drawPolyline) {
+      map.removeOverLay(Extraction.drawPolyline);
+    }
+
+    if (Extraction.drawPoints.length < 2) return;
+
+    var points = [];
+    for (var i = 0; i < Extraction.drawPoints.length; i++) {
+      points.push(new T.LngLat(Extraction.drawPoints[i][0], Extraction.drawPoints[i][1]));
+    }
+
+    Extraction.drawPolyline = new T.Polyline(points, {
+      color: '#ff6b35',
+      weight: 2,
+      opacity: 0.7,
+      lineStyle: 'dashed'
+    });
+    map.addOverLay(Extraction.drawPolyline);
+  },
+
+  finishDrawing: function() {
+    if (Extraction.drawPoints.length < 3) {
+      alert('至少需要 3 个顶点才能构成多边形');
+      return;
+    }
+
+    // 闭合多边形
+    var coords = Extraction.drawPoints.slice();
+    if (coords[0][0] !== coords[coords.length - 1][0] ||
+        coords[0][1] !== coords[coords.length - 1][1]) {
+      coords.push([coords[0][0], coords[0][1]]);
+    }
+
+    AppState.features.features.push({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [coords] },
+      properties: {
+        id: 'manual_' + Date.now(),
+        name: '手动绘制 ' + (AppState.features.features.length + 1),
+        area: 0,
+        perimeter: 0
+      }
+    });
+
+    Extraction.stopDrawing();
+    Extraction.showResults();
+
+    var count = AppState.features.features.length;
+    document.getElementById('extract-status').textContent = '手动绘制完成，共 ' + count + ' 个多边形';
+    document.getElementById('next-btn').disabled = false;
+  },
+
+  cancelDrawing: function() {
+    Extraction.stopDrawing();
+    Extraction.showResults(); // 重绘已有结果
+    document.getElementById('extract-status').textContent = '已取消绘制，点击「开始绘制」重新描画';
+  },
+
+  stopDrawing: function() {
+    var map = AppState.mapInstance;
+    if (map) {
+      map.removeEventListener('click', Extraction.onMapClick);
+      var container = map.getContainer();
+      container.classList.remove('extract-crosshair');
+    }
+
+    Extraction.clearDrawMarkers();
+    if (Extraction.drawPolyline && map) {
+      map.removeOverLay(Extraction.drawPolyline);
+      Extraction.drawPolyline = null;
+    }
+
+    Extraction.isDrawing = false;
+    Extraction.drawPoints = [];
+
+    document.getElementById('draw-start-btn').disabled = false;
+    document.getElementById('draw-finish-btn').disabled = true;
+    document.getElementById('draw-cancel-btn').disabled = true;
+  },
+
+  clearDrawMarkers: function() {
+    var map = AppState.mapInstance;
+    if (!map) return;
+    for (var i = 0; i < Extraction.drawMarkers.length; i++) {
+      map.removeOverLay(Extraction.drawMarkers[i]);
+    }
+    Extraction.drawMarkers = [];
   }
 };

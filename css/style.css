@@ -18,7 +18,7 @@ body {
 /* === 主工作区 === */
 #workspace { flex: 1; overflow: hidden; position: relative; }
 .step-panel { display: none; position: absolute; inset: 0; }
-.step-panel.active { display: flex; }
+.step-panel.active { display: flex; flex-direction: column; }
 
 /* === 上传区 === */
 .upload-zone {
@@ -37,7 +37,7 @@ body {
 .split-left, .split-right { flex: 1; display: flex; flex-direction: column; border: 1px solid #e0e0e0; }
 .split-left { border-right: none; }
 .panel-header { padding: 8px 12px; background: #fafafa; font-weight: 600; font-size: 14px; border-bottom: 1px solid #e0e0e0; }
-.image-container, .map-container { flex: 1; position: relative; overflow: hidden; }
+.image-container, .map-container { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .image-container canvas { width: 100%; height: 100%; object-fit: contain; }
 .map-container { min-height: 300px; }
 .full-map { width: 100%; height: 100%; }
@@ -49,9 +49,32 @@ body {
 
 /* === 控件栏 === */
 .overlay-controls, .extract-controls, .edit-controls {
-  position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  align-self: center; margin-bottom: 16px;
   background: #fff; padding: 10px 20px; border-radius: 8px;
   box-shadow: 0 2px 12px rgba(0,0,0,0.15); display: flex; gap: 12px; align-items: center; z-index: 100;
+  white-space: nowrap; flex-wrap: wrap;
+}
+
+/* 模式切换标签 */
+.mode-tabs { display: flex; gap: 0; border-radius: 6px; overflow: hidden; border: 1px solid #d0d0d0; }
+.mode-tab {
+  padding: 6px 16px; font-size: 13px; border: none; background: #f5f5f5; color: #666; cursor: pointer;
+}
+.mode-tab.active { background: #1a73e8; color: #fff; }
+.mode-tab:not(.active):hover { background: #e8e8e8; }
+.mode-panel { display: flex; gap: 12px; align-items: center; }
+#extract-status { font-size: 12px; color: #888; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+
+/* 手动绘制时光标样式 */
+.extract-crosshair { cursor: crosshair !important; }
+
+.overlay-controls label,
+.extract-controls label,
+.edit-controls label {
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* === 导出面板 === */

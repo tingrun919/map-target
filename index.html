@@ -1,13 +1,16 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>地图AI辅助标注工具</title>
   <link rel="stylesheet" href="css/style.css">
   <!-- 天地图 JS API -->
-  <script src="https://api.tianditu.gov.cn/api?v=4.0&tk=YOUR_KEY_HERE" type="text/javascript"></script>
+  <script src="https://api.tianditu.gov.cn/api?v=4.0&tk=eadf70cdd90a07333e2673150b60dd66"
+    type="text/javascript"></script>
 </head>
+
 <body>
   <!-- 顶部步骤指示器 -->
   <header class="toolbar">
@@ -67,8 +70,32 @@
     <section id="step-4" class="step-panel">
       <div class="map-container full-map" id="extract-map-container"></div>
       <div class="extract-controls">
-        <button id="extract-btn" class="btn-primary">提取边界</button>
-        <label>Canny 阈值: <input type="range" id="canny-slider" min="10" max="200" value="80"></label>
+        <!-- 模式切换 -->
+        <div class="mode-tabs">
+          <button id="mode-auto" class="mode-tab active">自动提取</button>
+          <button id="mode-manual" class="mode-tab">手动绘制</button>
+        </div>
+
+        <!-- 自动模式控件 -->
+        <div id="auto-controls" class="mode-panel">
+          <button id="extract-btn" class="btn-primary">提取边界</button>
+          <label>目标颜色:
+            <select id="target-color">
+              <option value="red" selected>红色线条</option>
+              <option value="black">黑色线条</option>
+              <option value="blue">蓝色线条</option>
+            </select>
+          </label>
+          <label>Canny 阈值: <input type="range" id="canny-slider" min="10" max="200" value="80"></label>
+        </div>
+
+        <!-- 手动模式控件 -->
+        <div id="manual-controls" class="mode-panel hidden">
+          <button id="draw-start-btn" class="btn-primary">开始绘制</button>
+          <button id="draw-finish-btn" class="btn-secondary" disabled>完成多边形</button>
+          <button id="draw-cancel-btn" class="btn-secondary" disabled>取消</button>
+        </div>
+
         <span id="extract-status"></span>
       </div>
     </section>
@@ -117,4 +144,5 @@
   <script src="js/export.js"></script>
   <script src="js/app.js"></script>
 </body>
+
 </html>
