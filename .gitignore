@@ -1,0 +1,7 @@
+AGENTS.md
+CLAUDE.md
+docs/
+tests/
+.claude/
+.DS_Store
+*.md
