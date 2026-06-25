@@ -4,4 +4,3 @@ docs/
 tests/
 .claude/
 .DS_Store
-*.md
