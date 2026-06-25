@@ -143,49 +143,44 @@ var Extraction = {
     ctx.drawImage(img, 0, 0);
     var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    var src, gray, mask, binary, kernel, dilated, contours, hierarchy;
-    var blurred, edges; // 仅黑色管线使用
+    var src, gray, maskMat, kernel, dilated, contours, hierarchy;
+    var blurred, edges;
     try {
       src = cv.matFromImageData(imageData);
 
       if (targetColor === 'red' || targetColor === 'blue') {
-        // === 彩色管线：HSV inRange → 膨胀 → 找最大轮廓（对标 workbuddy Python 方案） ===
-        var bgr = new cv.Mat();
-        cv.cvtColor(src, bgr, cv.COLOR_RGBA2BGR);
-        var hsv = new cv.Mat();
-        cv.cvtColor(bgr, hsv, cv.COLOR_BGR2HSV);
-        bgr.delete();
+        // === 彩色管线：纯 JS 颜色检测 → CV 膨胀 → 找最大轮廓 ===
+        // 用纯 JavaScript 做颜色过滤，完全避免 OpenCV.js 的 Scalar/Mat 创建问题
+        var pixels = imageData.data;
+        var w = canvas.width, h = canvas.height;
+        var maskArray = new Uint8Array(w * h);
 
-        var mask = new cv.Mat();
         if (targetColor === 'red') {
-          // 红色在 HSV 中分两段: H 0-15 和 H 165-180
-          var mask1 = new cv.Mat();
-          var mask2 = new cv.Mat();
-          // 用 matFromArray 创建 1x1 3 通道 Mat 作为 Scalar
-          var low1  = cv.matFromArray(1, 1, cv.CV_8UC3, [0,   80,  80 ]);
-          var high1 = cv.matFromArray(1, 1, cv.CV_8UC3, [15,  255, 255]);
-          var low2  = cv.matFromArray(1, 1, cv.CV_8UC3, [165, 80,  80 ]);
-          var high2 = cv.matFromArray(1, 1, cv.CV_8UC3, [180, 255, 255]);
-          cv.inRange(hsv, low1, high1, mask1);
-          cv.inRange(hsv, low2, high2, mask2);
-          cv.bitwise_or(mask1, mask2, mask);
-          mask1.delete(); mask2.delete();
-          low1.delete(); high1.delete(); low2.delete(); high2.delete();
+          for (var pi = 0, mi = 0; pi < pixels.length; pi += 4, mi++) {
+            var r = pixels[pi], g = pixels[pi + 1], b = pixels[pi + 2];
+            // 红色判断: R 明显大于 G 和 B，且亮度够
+            if (r > 80 && r > g * 1.4 && r > b * 1.4) {
+              maskArray[mi] = 255;
+            }
+          }
         } else {
-          // 蓝色: H 100-130
-          var lowB  = cv.matFromArray(1, 1, cv.CV_8UC3, [100, 80,  80 ]);
-          var highB = cv.matFromArray(1, 1, cv.CV_8UC3, [130, 255, 255]);
-          cv.inRange(hsv, lowB, highB, mask);
-          lowB.delete(); highB.delete();
+          for (var pi = 0, mi = 0; pi < pixels.length; pi += 4, mi++) {
+            var r = pixels[pi], g = pixels[pi + 1], b = pixels[pi + 2];
+            if (b > 80 && b > r * 1.2 && b > g * 1.2) {
+              maskArray[mi] = 255;
+            }
+          }
         }
-        hsv.delete();
 
-        // 膨胀连接断线 (kernel 3x3, 迭代 2 次，对标 Python 方案)
+        // 把 JS mask 数组转成 OpenCV Mat
+        maskMat = cv.matFromArray(h, w, cv.CV_8UC1, maskArray);
+
+        // 膨胀连接断线
         kernel = cv.Mat.ones(3, 3, cv.CV_8U);
         dilated = new cv.Mat();
-        cv.dilate(mask, dilated, kernel, new cv.Point(-1, -1), 2);
+        cv.dilate(maskMat, dilated, kernel, new cv.Point(-1, -1), 2);
 
-        // 查找轮廓，只取最大的（边界线是最大红色区域）
+        // 找轮廓，只取最大的
         contours = new cv.MatVector();
         hierarchy = new cv.Mat();
         cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
@@ -277,7 +272,7 @@ var Extraction = {
     } finally {
       if (src) src.delete();
       if (gray) gray.delete();
-      if (mask) mask.delete();
+      if (maskMat) maskMat.delete();
       if (binary) binary.delete();
       if (blurred) blurred.delete();
       if (edges) edges.delete();
