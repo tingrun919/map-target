@@ -1,6 +1,12 @@
 // js/export.js
 "use strict";
 
+function escapeHtml(text) {
+  var div = document.createElement('div');
+  div.appendChild(document.createTextNode(text));
+  return div.innerHTML;
+}
+
 var Exporter = {
 
   init: function() {
@@ -57,10 +63,9 @@ var Exporter = {
 
       features[i].properties.area = Math.round(area);
       features[i].properties.perimeter = Math.round(perimeter);
-      features[i].geometry.coordinates[0] = simplified;
       totalVertices += simplified.length;
 
-      html += '<li>' + (features[i].properties.name || '未命名') +
+      html += '<li>' + escapeHtml(features[i].properties.name || '未命名') +
         ': ' + simplified.length + ' 顶点, ' +
         Math.round(area) + '㎡, ' + Math.round(perimeter) + 'm</li>';
     }
@@ -154,7 +159,16 @@ var Exporter = {
   },
 
   download: function() {
-    var geojson = JSON.stringify(AppState.features, null, 2);
+    // 创建深拷贝并在导出时进行简化，避免修改原始数据
+    var exportFeatures = JSON.parse(JSON.stringify(AppState.features));
+    for (var i = 0; i < exportFeatures.features.length; i++) {
+      var coords = exportFeatures.features[i].geometry.coordinates[0];
+      var simplified = Exporter.simplify(coords, 5000);
+      exportFeatures.features[i].geometry.coordinates[0] = simplified;
+      exportFeatures.features[i].properties.area = Math.round(Exporter.calculateArea(simplified));
+      exportFeatures.features[i].properties.perimeter = Math.round(Exporter.calculatePerimeter(simplified));
+    }
+    var geojson = JSON.stringify(exportFeatures, null, 2);
     var blob = new Blob([geojson], {type: 'application/geo+json'});
     var url = URL.createObjectURL(blob);
 

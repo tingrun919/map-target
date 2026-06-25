@@ -11,6 +11,7 @@ var Registration = {
     // 显示已上传的图片
     var canvas = document.getElementById('reg-image-canvas');
     var img = new Image();
+    img.onerror = function() { console.error('图片加载失败'); };
     img.onload = function() {
       canvas.width = img.width;
       canvas.height = img.height;

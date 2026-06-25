@@ -45,6 +45,9 @@ var Editing = {
     Editing.bindPolygonClick();
 
     document.getElementById('next-btn').disabled = false;
+
+    // 预构建边图，避免 snapToEdge 中的竞态条件
+    Editing.buildEdgeMap();
   },
 
   drawAllPolygons: function() {
@@ -129,7 +132,8 @@ var Editing = {
 
     container.addEventListener('mousemove', function(e) {
       if (!isDragging) return;
-      var lngLat = map.containerPointToLngLat(new T.Point(e.offsetX, e.offsetY));
+      var rect = container.getBoundingClientRect();
+      var lngLat = map.containerPointToLngLat(new T.Point(e.clientX - rect.left, e.clientY - rect.top));
 
       // 智能吸附
       var snapped = Editing.snapToEdge(lngLat.getLng(), lngLat.getLat());
@@ -164,10 +168,6 @@ var Editing = {
     var threshold = Editing.snapThreshold;
     var x = Math.round(imgPt.imageX), y = Math.round(imgPt.imageY);
 
-    if (!AppState._edgeMap) {
-      Editing.buildEdgeMap();
-    }
-
     if (!AppState._edgeMap) return null;
 
     var bestX = x, bestY = y, bestDist = threshold * threshold;
@@ -197,6 +197,7 @@ var Editing = {
 
   buildEdgeMap: function() {
     var img = new Image();
+    img.onerror = function() { console.error('图片加载失败'); };
     img.onload = function() {
       var canvas = document.createElement('canvas');
       canvas.width = img.width;

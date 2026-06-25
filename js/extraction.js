@@ -46,6 +46,7 @@ var Extraction = {
     setTimeout(function() {
       try {
         var img = new Image();
+        img.onerror = function() { console.error('图片加载失败'); };
         img.onload = function() {
           Extraction.processImage(img);
         };
@@ -69,79 +70,87 @@ var Extraction = {
     var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
     // OpenCV.js 处理管线
-    var src = cv.matFromImageData(imageData);
+    var src, gray, blurred, edges, closed, kernel, contours, hierarchy;
+    try {
+      src = cv.matFromImageData(imageData);
 
-    // 1. 灰度化
-    var gray = new cv.Mat();
-    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+      // 1. 灰度化
+      gray = new cv.Mat();
+      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
 
-    // 2. 高斯模糊降噪
-    var blurred = new cv.Mat();
-    cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+      // 2. 高斯模糊降噪
+      blurred = new cv.Mat();
+      cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
 
-    // 3. Canny 边缘检测
-    var edges = new cv.Mat();
-    cv.Canny(blurred, edges, cannyThreshold, cannyThreshold * 2);
+      // 3. Canny 边缘检测
+      edges = new cv.Mat();
+      cv.Canny(blurred, edges, cannyThreshold, cannyThreshold * 2);
 
-    // 4. 形态学闭运算（连接断边）
-    var kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-    var closed = new cv.Mat();
-    cv.morphologyEx(edges, closed, cv.MORPH_CLOSE, kernel);
+      // 4. 形态学闭运算（连接断边）
+      kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+      closed = new cv.Mat();
+      cv.morphologyEx(edges, closed, cv.MORPH_CLOSE, kernel);
 
-    // 5. 查找轮廓
-    var contours = new cv.MatVector();
-    var hierarchy = new cv.Mat();
-    cv.findContours(closed, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+      // 5. 查找轮廓
+      contours = new cv.MatVector();
+      hierarchy = new cv.Mat();
+      cv.findContours(closed, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
 
-    // 6. 转换为 GeoJSON 多边形
-    AppState.features.features = [];
-    var minArea = (img.width * img.height) * 0.001;
+      // 6. 转换为 GeoJSON 多边形
+      AppState.features.features = [];
+      var minArea = (img.width * img.height) * 0.001;
 
-    for (var i = 0; i < contours.size(); i++) {
-      var contour = contours.get(i);
-      var area = cv.contourArea(contour);
+      for (var i = 0; i < contours.size(); i++) {
+        var contour = contours.get(i);
+        var area = cv.contourArea(contour);
 
-      if (area < minArea) continue;
+        if (area < minArea) continue;
 
-      // Douglas-Peucker 多边形近似
-      var epsilon = 0.005 * cv.arcLength(contour, true);
-      var approx = new cv.Mat();
-      cv.approxPolyDP(contour, approx, epsilon, true);
+        // Douglas-Peucker 多边形近似
+        var epsilon = 0.005 * cv.arcLength(contour, true);
+        var approx = new cv.Mat();
+        cv.approxPolyDP(contour, approx, epsilon, true);
 
-      // 提取顶点坐标 -> 地理坐标
-      var coords = [];
-      for (var j = 0; j < approx.rows; j++) {
-        var px = approx.data32S[j * 2];
-        var py = approx.data32S[j * 2 + 1];
-        var geo = Affine.imageToGeo(px, py, AppState.transformMatrix);
-        if (geo) coords.push([geo.lng, geo.lat]);
-      }
-
-      if (coords.length >= 3) {
-        // 闭合多边形
-        if (coords[0][0] !== coords[coords.length - 1][0] ||
-            coords[0][1] !== coords[coords.length - 1][1]) {
-          coords.push([coords[0][0], coords[0][1]]);
+        // 提取顶点坐标 -> 地理坐标
+        var coords = [];
+        for (var j = 0; j < approx.rows; j++) {
+          var px = approx.data32S[j * 2];
+          var py = approx.data32S[j * 2 + 1];
+          var geo = Affine.imageToGeo(px, py, AppState.transformMatrix);
+          if (geo) coords.push([geo.lng, geo.lat]);
         }
 
-        AppState.features.features.push({
-          type: 'Feature',
-          geometry: { type: 'Polygon', coordinates: [coords] },
-          properties: {
-            id: 'polygon_' + i,
-            name: '边界 ' + (AppState.features.features.length + 1),
-            area: 0,
-            perimeter: 0
+        if (coords.length >= 3) {
+          // 闭合多边形
+          if (coords[0][0] !== coords[coords.length - 1][0] ||
+              coords[0][1] !== coords[coords.length - 1][1]) {
+            coords.push([coords[0][0], coords[0][1]]);
           }
-        });
+
+          AppState.features.features.push({
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates: [coords] },
+            properties: {
+              id: 'polygon_' + i,
+              name: '边界 ' + (AppState.features.features.length + 1),
+              area: 0,
+              perimeter: 0
+            }
+          });
+        }
+
+        approx.delete();
       }
-
-      approx.delete();
+    } finally {
+      if (src) src.delete();
+      if (gray) gray.delete();
+      if (blurred) blurred.delete();
+      if (edges) edges.delete();
+      if (closed) closed.delete();
+      if (kernel) kernel.delete();
+      if (contours) contours.delete();
+      if (hierarchy) hierarchy.delete();
     }
-
-    // 清理
-    src.delete(); gray.delete(); blurred.delete(); edges.delete();
-    closed.delete(); kernel.delete(); contours.delete(); hierarchy.delete();
 
     // 显示结果
     Extraction.showResults();
