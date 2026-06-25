@@ -161,13 +161,22 @@ var Extraction = {
           // 红色在 HSV 中分两段: H 0-15 和 H 165-180
           var mask1 = new cv.Mat();
           var mask2 = new cv.Mat();
-          cv.inRange(hsv, [0, 80, 80, 0], [15, 255, 255, 0], mask1);
-          cv.inRange(hsv, [165, 80, 80, 0], [180, 255, 255, 0], mask2);
+          // 用 matFromArray 创建 1x1 3 通道 Mat 作为 Scalar
+          var low1  = cv.matFromArray(1, 1, cv.CV_8UC3, [0,   80,  80 ]);
+          var high1 = cv.matFromArray(1, 1, cv.CV_8UC3, [15,  255, 255]);
+          var low2  = cv.matFromArray(1, 1, cv.CV_8UC3, [165, 80,  80 ]);
+          var high2 = cv.matFromArray(1, 1, cv.CV_8UC3, [180, 255, 255]);
+          cv.inRange(hsv, low1, high1, mask1);
+          cv.inRange(hsv, low2, high2, mask2);
           cv.bitwise_or(mask1, mask2, mask);
           mask1.delete(); mask2.delete();
+          low1.delete(); high1.delete(); low2.delete(); high2.delete();
         } else {
           // 蓝色: H 100-130
-          cv.inRange(hsv, [100, 80, 80, 0], [130, 255, 255, 0], mask);
+          var lowB  = cv.matFromArray(1, 1, cv.CV_8UC3, [100, 80,  80 ]);
+          var highB = cv.matFromArray(1, 1, cv.CV_8UC3, [130, 255, 255]);
+          cv.inRange(hsv, lowB, highB, mask);
+          lowB.delete(); highB.delete();
         }
         hsv.delete();
 
