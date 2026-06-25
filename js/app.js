@@ -1,48 +1,84 @@
-// 全局应用状态
+// js/app.js
+"use strict";
+
+// === 错误处理 ===
+window.onerror = function(msg, url, line) {
+  console.error('应用错误:', msg, 'at', url, 'line', line);
+  var workspace = document.getElementById('workspace');
+  if (workspace) {
+    var errorDiv = document.createElement('div');
+    errorDiv.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#ea4335;color:#fff;padding:12px 24px;z-index:9999;';
+    errorDiv.textContent = '发生了未预期的错误，请刷新页面重试。错误: ' + msg;
+    workspace.appendChild(errorDiv);
+    setTimeout(function() { errorDiv.remove(); }, 5000);
+  }
+  return false;
+};
+
+// WASM 支持检测（在 DOM 加载前检查，避免白屏）
+if (typeof WebAssembly === 'undefined') {
+  document.addEventListener('DOMContentLoaded', function() {
+    var workspace = document.getElementById('workspace');
+    if (workspace) {
+      workspace.innerHTML = '<div style="padding:48px;text-align:center;color:#ea4335;">' +
+        '<h2>浏览器不支持</h2>' +
+        '<p>此工具需要 WebAssembly 支持，请使用 Chrome / Edge / Firefox 最新版本。</p>' +
+        '</div>';
+    }
+  });
+}
+
+// === 全局应用状态 ===
 var AppState = {
-  // 当前步骤 (1-6)
   currentStep: 1,
 
-  // 图片数据
   image: {
-    file: null,          // 原始 File 对象
-    dataUrl: null,       // base64 data URL
+    file: null,
+    dataUrl: null,
     width: 0,
     height: 0
   },
 
-  // 控制点配准
-  controlPoints: [],     // [{imageX, imageY, lng, lat}, ...]
-
-  // 仿射变换矩阵 [a, b, c, d, e, f]
-  // x' = a*x + b*y + c
-  // y' = d*x + e*y + f
+  controlPoints: [],
   transformMatrix: null,
 
-  // 提取的多边形要素 (GeoJSON FeatureCollection)
   features: {
     type: 'FeatureCollection',
     features: []
   },
 
-  // 编辑状态
   editing: {
-    featureId: null,     // 当前编辑的要素 ID
-    mode: null           // 'move-vertex' | 'add-vertex' | null
+    featureId: null,
+    mode: null
   },
 
-  // 撤销栈
   undoStack: [],
   redoStack: [],
-
-  // 地图实例引用
   mapInstance: null
 };
 
-// 步骤导航
+// === 步骤导航 ===
 var StepNavigator = {
   goTo: function(step) {
     if (step < 1 || step > 6) return;
+
+    // 前置条件验证
+    if (step > 1 && !AppState.image.dataUrl) {
+      alert('请先上传图片');
+      return;
+    }
+    if (step > 2 && AppState.controlPoints.length < 2) {
+      alert('请至少标记 2 对控制点');
+      return;
+    }
+    if (step > 3 && !AppState.transformMatrix) {
+      alert('配准失败，请返回上一步重新标记控制点');
+      return;
+    }
+    if (step > 4 && AppState.features.features.length === 0) {
+      alert('请先提取边界');
+      return;
+    }
 
     // 隐藏所有面板
     document.querySelectorAll('.step-panel').forEach(function(p) {
@@ -63,12 +99,11 @@ var StepNavigator = {
 
     AppState.currentStep = step;
 
-    // 更新按钮状态
+    // 更新导航按钮
     document.getElementById('prev-btn').disabled = (step === 1);
-    document.getElementById('next-btn').disabled = (step === 6);
     document.getElementById('step-label').textContent = '步骤 ' + step + '/6';
 
-    // 步骤初始化钩子
+    // 步骤初始化
     StepNavigator.onEnter(step);
   },
 
@@ -77,24 +112,45 @@ var StepNavigator = {
 
   onEnter: function(step) {
     switch (step) {
-      case 1: Uploader.init(); break;
-      case 2: Registration.init(); break;
-      case 3: Overlay.init(); break;
-      case 4: Extraction.init(); break;
-      case 5: Editing.init(); break;
-      case 6: Exporter.init(); break;
+      case 1:
+        Uploader.init();
+        break;
+      case 2:
+        Registration.init();
+        break;
+      case 3:
+        if (AppState.mapInstance) {
+          AppState.mapInstance.destroy();
+        }
+        AppState.mapInstance = MapModule.createMap('overlay-map-container');
+        Overlay.init();
+        break;
+      case 4:
+        if (AppState.mapInstance) {
+          AppState.mapInstance.destroy();
+        }
+        AppState.mapInstance = MapModule.createMap('extract-map-container');
+        Extraction.init();
+        break;
+      case 5:
+        if (AppState.mapInstance) {
+          AppState.mapInstance.destroy();
+        }
+        AppState.mapInstance = MapModule.createMap('edit-map-container');
+        Editing.init();
+        break;
+      case 6:
+        if (AppState.mapInstance) {
+          AppState.mapInstance.destroy();
+        }
+        AppState.mapInstance = MapModule.createMap('export-map-container');
+        Exporter.init();
+        break;
     }
   }
 };
 
-// 入口
-document.addEventListener('DOMContentLoaded', function() {
-  document.getElementById('prev-btn').addEventListener('click', StepNavigator.prev);
-  document.getElementById('next-btn').addEventListener('click', StepNavigator.next);
-  StepNavigator.goTo(1);
-});
-
-// 叠图确认模块
+// === 叠图确认模块 ===
 var Overlay = {
   imageOverlay: null,
 
@@ -104,7 +160,6 @@ var Overlay = {
 
     MapModule.clearOverlays(map);
 
-    // 用控制点计算图片四角的地理坐标
     var m = AppState.transformMatrix;
     var corners = [
       Affine.imageToGeo(0, 0, m),
@@ -113,13 +168,9 @@ var Overlay = {
       Affine.imageToGeo(0, AppState.image.height, m)
     ];
 
-    // 叠加图片到地图上
     Overlay.addImageOverlay(map, corners);
-
-    // 缩放到图片范围
     MapModule.fitBounds(map, corners);
 
-    // 绑定透明度滑块
     var slider = document.getElementById('opacity-slider');
     slider.addEventListener('input', function() {
       if (Overlay.imageOverlay) {
@@ -142,3 +193,13 @@ var Overlay = {
     Overlay.imageOverlay = imgOverlay;
   }
 };
+
+// === 入口 ===
+document.addEventListener('DOMContentLoaded', function() {
+  // 如果 WASM 不支持，之前的检测已替换 workspace，跳过后续
+  if (typeof WebAssembly === 'undefined') return;
+
+  document.getElementById('prev-btn').addEventListener('click', StepNavigator.prev);
+  document.getElementById('next-btn').addEventListener('click', StepNavigator.next);
+  StepNavigator.goTo(1);
+});
