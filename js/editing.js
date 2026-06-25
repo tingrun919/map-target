@@ -31,7 +31,7 @@ var Editing = {
     if (AppState.features.features.length > 0) {
       var merged = 0;
       for (var fi = 0; fi < AppState.features.features.length; fi++) {
-        merged += Editing.mergeCloseVertices(AppState.features.features[fi], 10);
+        merged += Editing.mergeCloseVertices(AppState.features.features[fi], 25);
       }
       if (merged > 0) console.log('已自动合并 ' + merged + ' 个过近顶点');
     }

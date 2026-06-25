@@ -178,7 +178,7 @@ var Extraction = {
         // 膨胀连接断线
         kernel = cv.Mat.ones(3, 3, cv.CV_8U);
         dilated = new cv.Mat();
-        cv.dilate(maskMat, dilated, kernel, new cv.Point(-1, -1), 2);
+        cv.dilate(maskMat, dilated, kernel, new cv.Point(-1, -1), 1);
 
         // 找轮廓，只取最大的
         contours = new cv.MatVector();
@@ -237,7 +237,7 @@ var Extraction = {
 
         if (Extraction._touchesBorder(contour, img.width, img.height, borderMargin)) continue;
 
-        var epsilon = 0.005 * cv.arcLength(contour, true);
+        var epsilon = 0.01 * cv.arcLength(contour, true);
         var approx = new cv.Mat();
         cv.approxPolyDP(contour, approx, epsilon, true);
 
