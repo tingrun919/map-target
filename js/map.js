@@ -177,7 +177,7 @@ var MapModule = {
     }
 
     var div = document.createElement('div');
-    div.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:5;transform-origin:0 0;';
+    div.style.cssText = 'position:absolute;top:0;left:0;pointer-events:none;z-index:100;transform-origin:0 0;';
 
     var img = document.createElement('img');
     img.src = imageUrl;

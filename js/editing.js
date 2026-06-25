@@ -208,6 +208,8 @@ var Editing = {
     var map = AppState.mapInstance;
     var container = map.getContainer();
     var isDragging = false;
+    var dragIndex = circle._vertexIndex;
+    var currentCircle = circle;
 
     circle.addEventListener('mousedown', function(e) {
       isDragging = true;
@@ -217,30 +219,44 @@ var Editing = {
     container.addEventListener('mousemove', function(e) {
       if (!isDragging) return;
       var rect = container.getBoundingClientRect();
-      var lngLat = map.containerPointToLngLat(new T.Point(e.clientX - rect.left, e.clientY - rect.top));
+      var lngLat = map.containerPointToLngLat(
+        new T.Point(e.clientX - rect.left, e.clientY - rect.top)
+      );
 
       var snapped = Editing.snapToEdge(lngLat.getLng(), lngLat.getLat());
       if (snapped) {
         lngLat = new T.LngLat(snapped.lng, snapped.lat);
       }
 
-      circle.setLngLat(lngLat);
-
-      var idx = circle._vertexIndex;
+      // 更新数据
       var coords = AppState.features.features[Editing.currentFeatureIndex].geometry.coordinates[0];
-      coords[idx] = [lngLat.getLng(), lngLat.getLat()];
-
-      if (idx === 0) {
+      coords[dragIndex] = [lngLat.getLng(), lngLat.getLat()];
+      if (dragIndex === 0) {
         coords[coords.length - 1] = [lngLat.getLng(), lngLat.getLat()];
       }
+
+      // 替换圆（天地图 T.Circle 无 setLngLat/setCenter）
+      map.removeOverLay(currentCircle);
+      currentCircle = new T.Circle(lngLat, 7, {
+        color: '#1a73e8',
+        fillColor: '#ffffff',
+        weight: 2,
+        opacity: 1,
+        fillOpacity: 1
+      });
+      map.addOverLay(currentCircle);
+      currentCircle._vertexIndex = dragIndex;
+      Editing.vertexMarkers[dragIndex] = currentCircle;
     });
 
-    container.addEventListener('mouseup', function() {
+    var onMouseUp = function() {
       if (isDragging) {
         isDragging = false;
         Editing.drawAllPolygons();
       }
-    });
+    };
+    container.addEventListener('mouseup', onMouseUp);
+    container.addEventListener('mouseleave', onMouseUp);
   },
 
   // ========== 吸附 ==========
