@@ -93,3 +93,52 @@ document.addEventListener('DOMContentLoaded', function() {
   document.getElementById('next-btn').addEventListener('click', StepNavigator.next);
   StepNavigator.goTo(1);
 });
+
+// 叠图确认模块
+var Overlay = {
+  imageOverlay: null,
+
+  init: function() {
+    var map = AppState.mapInstance;
+    if (!map) return;
+
+    MapModule.clearOverlays(map);
+
+    // 用控制点计算图片四角的地理坐标
+    var m = AppState.transformMatrix;
+    var corners = [
+      Affine.imageToGeo(0, 0, m),
+      Affine.imageToGeo(AppState.image.width, 0, m),
+      Affine.imageToGeo(AppState.image.width, AppState.image.height, m),
+      Affine.imageToGeo(0, AppState.image.height, m)
+    ];
+
+    // 叠加图片到地图上
+    Overlay.addImageOverlay(map, corners);
+
+    // 缩放到图片范围
+    MapModule.fitBounds(map, corners);
+
+    // 绑定透明度滑块
+    var slider = document.getElementById('opacity-slider');
+    slider.addEventListener('input', function() {
+      if (Overlay.imageOverlay) {
+        Overlay.imageOverlay.setOpacity(parseInt(this.value) / 100);
+      }
+    });
+
+    document.getElementById('next-btn').disabled = false;
+  },
+
+  addImageOverlay: function(map, corners) {
+    var bounds = new T.LngLatBounds();
+    bounds.extend(new T.LngLat(corners[0].lng, corners[0].lat));
+    bounds.extend(new T.LngLat(corners[2].lng, corners[2].lat));
+
+    var imgOverlay = new T.ImageOverlay(AppState.image.dataUrl, bounds, {
+      opacity: 0.5
+    });
+    map.addOverLay(imgOverlay);
+    Overlay.imageOverlay = imgOverlay;
+  }
+};
