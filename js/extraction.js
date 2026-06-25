@@ -250,12 +250,16 @@ var Extraction = {
         }
 
         if (coords.length >= 3) {
+          // 清理轮廓顺序：消除回溯点（每个点周围只能有一个邻居）
+          coords = Extraction._cleanupContour(coords);
+
           if (coords[0][0] !== coords[coords.length - 1][0] ||
               coords[0][1] !== coords[coords.length - 1][1]) {
             coords.push([coords[0][0], coords[0][1]]);
           }
 
-          AppState.features.features.push({
+          if (coords.length >= 4) {
+            AppState.features.features.push({
             type: 'Feature',
             geometry: { type: 'Polygon', coordinates: [coords] },
             properties: {
@@ -265,6 +269,7 @@ var Extraction = {
               perimeter: 0
             }
           });
+          }
         }
 
         approx.delete();
@@ -305,6 +310,42 @@ var Extraction = {
       }
     }
     return false;
+  },
+
+  /**
+   * 清理轮廓回溯：每个点周围只保留一个最近邻居
+   * 解决膨胀导致轮廓在噪音区域来回走的问题
+   */
+  _cleanupContour: function(coords) {
+    if (coords.length < 10) return coords;
+
+    // 删掉非相邻但距离过近的顶点（回溯检测）
+    // 策略：贪心扫描，如果 i 和 i+k 很接近，去掉中间的回溯段
+    for (var round = 0; round < 3; round++) {
+      var changed = false;
+      for (var i = 0; i < coords.length - 3; i++) {
+        for (var k = i + 3; k < Math.min(i + 20, coords.length); k++) {
+          var d = Extraction._pixelDist(coords[i], coords[k]);
+          if (d < 0.0003) { // 约 30 米，回溯点通常很近
+            // 去掉 i+1 到 k-1 的回溯段
+            coords.splice(i + 1, k - i - 1);
+            changed = true;
+            break;
+          }
+        }
+        if (changed) break;
+      }
+      if (!changed) break;
+    }
+
+    return coords;
+  },
+
+  /** 快速两点距离（经纬度差平方，用于比较） */
+  _pixelDist: function(a, b) {
+    var dlng = a[0] - b[0];
+    var dlat = a[1] - b[1];
+    return dlng * dlng + dlat * dlat;
   },
 
   showResults: function() {
