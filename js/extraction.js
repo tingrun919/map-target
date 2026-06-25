@@ -72,10 +72,10 @@ var Extraction = {
     // 自动提取按钮
     document.getElementById('extract-btn').addEventListener('click', Extraction.runExtraction);
 
-    // Canny 滑块
+    // 敏感度滑块
     document.getElementById('canny-slider').addEventListener('input', function() {
       document.getElementById('extract-status').textContent =
-        'Canny 阈值: ' + this.value + '（调整后点击"提取边界"重试）';
+        '敏感度: ' + this.value + '（越低越敏感，调整后点击"提取边界"重试）';
     });
 
     // 手动绘制按钮
@@ -133,7 +133,7 @@ var Extraction = {
 
   processImage: function(img) {
     var status = document.getElementById('extract-status');
-    var cannyThreshold = parseInt(document.getElementById('canny-slider').value);
+    var threshold = parseInt(document.getElementById('canny-slider').value);
     var targetColor = document.getElementById('target-color').value;
 
     var canvas = document.createElement('canvas');
@@ -143,44 +143,60 @@ var Extraction = {
     ctx.drawImage(img, 0, 0);
     var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    var src, gray, blurred, edges, closed, kernel, contours, hierarchy;
+    var src, gray, binary, kernel, dilated, contours, hierarchy;
+    var blurred, edges; // 仅黑色管线使用
     try {
       src = cv.matFromImageData(imageData);
 
-      if (targetColor === 'red') {
-        // 红色线条提取：HSV 颜色空间过滤红色区域
-        Extraction._filterRedColor(src);
-      } else if (targetColor === 'blue') {
-        Extraction._filterBlueColor(src);
+      // 根据目标颜色选择处理管线
+      if (targetColor === 'red' || targetColor === 'blue') {
+        // === 彩色细线管线：颜色强度 → 阈值二值化 → 膨胀 → 轮廓 ===
+        gray = new cv.Mat();
+
+        if (targetColor === 'red') {
+          Extraction._computeRedness(src, gray);
+        } else {
+          Extraction._computeBlueness(src, gray);
+        }
+
+        // 直接阈值二值化（Canny 会把细线模糊掉，改用阈值）
+        binary = new cv.Mat();
+        cv.threshold(gray, binary, threshold, 255, cv.THRESH_BINARY);
+
+        // 膨胀连接断开的细线
+        kernel = cv.Mat.ones(2, 2, cv.CV_8U);
+        dilated = new cv.Mat();
+        cv.dilate(binary, dilated, kernel, new cv.Point(-1, -1), 1);
+
+        // 查找轮廓
+        contours = new cv.MatVector();
+        hierarchy = new cv.Mat();
+        cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+
+      } else {
+        // === 黑色线条管线：灰度 → 高斯模糊 → Canny → 闭运算 → 轮廓 ===
+        gray = new cv.Mat();
+        cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+        blurred = new cv.Mat();
+        cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
+
+        edges = new cv.Mat();
+        cv.Canny(blurred, edges, threshold, threshold * 2);
+
+        kernel = cv.Mat.ones(3, 3, cv.CV_8U);
+        dilated = new cv.Mat();
+        cv.morphologyEx(edges, dilated, cv.MORPH_CLOSE, kernel);
+
+        contours = new cv.MatVector();
+        hierarchy = new cv.Mat();
+        cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
       }
-      // 黑色 → 直接灰度化即可
 
-      // 1. 灰度化
-      gray = new cv.Mat();
-      cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
-
-      // 2. 高斯模糊降噪
-      blurred = new cv.Mat();
-      cv.GaussianBlur(gray, blurred, new cv.Size(5, 5), 0);
-
-      // 3. Canny 边缘检测
-      edges = new cv.Mat();
-      cv.Canny(blurred, edges, cannyThreshold, cannyThreshold * 2);
-
-      // 4. 形态学闭运算（连接断边）
-      kernel = cv.Mat.ones(3, 3, cv.CV_8U);
-      closed = new cv.Mat();
-      cv.morphologyEx(edges, closed, cv.MORPH_CLOSE, kernel);
-
-      // 5. 查找轮廓
-      contours = new cv.MatVector();
-      hierarchy = new cv.Mat();
-      cv.findContours(closed, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
-
-      // 6. 转换为 GeoJSON 多边形
+      // 转换为 GeoJSON 多边形
       AppState.features.features = [];
-      var minArea = (img.width * img.height) * 0.0005; // 0.05% 最小面积
-      var borderMargin = 5; // 图片边框容差像素
+      var minArea = (img.width * img.height) * 0.0005;
+      var borderMargin = 5;
 
       for (var i = 0; i < contours.size(); i++) {
         var contour = contours.get(i);
@@ -188,15 +204,12 @@ var Extraction = {
 
         if (area < minArea) continue;
 
-        // 检查是否触碰图片边框（整张图的边框应该忽略）
         if (Extraction._touchesBorder(contour, img.width, img.height, borderMargin)) continue;
 
-        // Douglas-Peucker 多边形近似
         var epsilon = 0.005 * cv.arcLength(contour, true);
         var approx = new cv.Mat();
         cv.approxPolyDP(contour, approx, epsilon, true);
 
-        // 提取顶点坐标 → 地理坐标
         var coords = [];
         for (var j = 0; j < approx.rows; j++) {
           var px = approx.data32S[j * 2];
@@ -228,10 +241,11 @@ var Extraction = {
     } finally {
       if (src) src.delete();
       if (gray) gray.delete();
+      if (binary) binary.delete();
       if (blurred) blurred.delete();
       if (edges) edges.delete();
-      if (closed) closed.delete();
       if (kernel) kernel.delete();
+      if (dilated) dilated.delete();
       if (contours) contours.delete();
       if (hierarchy) hierarchy.delete();
     }
@@ -240,7 +254,7 @@ var Extraction = {
 
     var count = AppState.features.features.length;
     if (count === 0) {
-      status.textContent = '未提取到边界，请降低阈值或切换颜色后重试';
+      status.textContent = '未提取到边界，请尝试调低敏感度';
     } else {
       status.textContent = '已提取 ' + count + ' 个边界多边形';
       document.getElementById('next-btn').disabled = false;
@@ -248,88 +262,52 @@ var Extraction = {
   },
 
   /**
-   * 红色提取：计算"红色强度" 2*R - G - B, clamp 到 0-255
-   * 红色越纯 → 值越大 → Canny 越容易抓
-   * 白纸 (R=G=B) → 0; 黑字 (全黑) → 0; 蓝印 (B高) → 负值→0
-   * 比 HSV inRange 更鲁棒，不需要精确阈值
+   * 计算红色强度灰度图: 2*R - G - B, clamp 0-255
+   * 输出到 dst (单通道 CV_8UC1)
    */
-  _filterRedColor: function(src) {
-    try {
-      var channels = new cv.MatVector();
-      cv.split(src, channels);
-      var r = channels.get(0);  // R
-      var g = channels.get(1);  // G
-      var b = channels.get(2);  // B
+  _computeRedness: function(src, dst) {
+    var channels = new cv.MatVector();
+    cv.split(src, channels);
+    var r = channels.get(0);
+    var g = channels.get(1);
+    var b = channels.get(2);
 
-      // redness = 2*R - G - B
-      var r2 = new cv.Mat();
-      cv.multiply(r, 2, r2);
-      var redness = new cv.Mat();
-      cv.subtract(r2, g, redness);
-      cv.subtract(redness, b, redness);
+    var r2 = new cv.Mat();
+    cv.multiply(r, 2, r2);
+    cv.subtract(r2, g, dst);
+    cv.subtract(dst, b, dst);
 
-      // clamp 到 0-255
-      var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
-      cv.max(redness, zero, redness);
-      var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
-      cv.min(redness, max255, redness);
+    var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
+    cv.max(dst, zero, dst);
+    var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
+    cv.min(dst, max255, dst);
 
-      // 将 redness 写回三个通道 → 灰度图供 Canny 处理
-      var merged = new cv.MatVector();
-      merged.push_back(redness);
-      merged.push_back(redness.clone());
-      merged.push_back(redness.clone());
-      merged.push_back(channels.get(3)); // alpha 保留
-      cv.merge(merged, src);
-
-      // 清理
-      for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
-      channels.delete();
-      r2.delete(); redness.delete(); zero.delete(); max255.delete();
-      merged.get(0).delete(); merged.get(1).delete(); merged.get(2).delete();
-      merged.delete();
-    } catch (e) {
-      console.warn('红色过滤失败，回退到灰度: ' + e.message);
-    }
+    for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
+    channels.delete(); r2.delete(); zero.delete(); max255.delete();
   },
 
   /**
-   * 蓝色提取：2*B - R - G
+   * 计算蓝色强度灰度图: 2*B - R - G, clamp 0-255
    */
-  _filterBlueColor: function(src) {
-    try {
-      var channels = new cv.MatVector();
-      cv.split(src, channels);
-      var r = channels.get(0);
-      var g = channels.get(1);
-      var b = channels.get(2);
+  _computeBlueness: function(src, dst) {
+    var channels = new cv.MatVector();
+    cv.split(src, channels);
+    var r = channels.get(0);
+    var g = channels.get(1);
+    var b = channels.get(2);
 
-      var b2 = new cv.Mat();
-      cv.multiply(b, 2, b2);
-      var blueness = new cv.Mat();
-      cv.subtract(b2, r, blueness);
-      cv.subtract(blueness, g, blueness);
+    var b2 = new cv.Mat();
+    cv.multiply(b, 2, b2);
+    cv.subtract(b2, r, dst);
+    cv.subtract(dst, g, dst);
 
-      var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
-      cv.max(blueness, zero, blueness);
-      var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
-      cv.min(blueness, max255, blueness);
+    var zero = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [0]);
+    cv.max(dst, zero, dst);
+    var max255 = new cv.Mat(src.rows, src.cols, cv.CV_8UC1, [255]);
+    cv.min(dst, max255, dst);
 
-      var merged = new cv.MatVector();
-      merged.push_back(blueness);
-      merged.push_back(blueness.clone());
-      merged.push_back(blueness.clone());
-      merged.push_back(channels.get(3));
-      cv.merge(merged, src);
-
-      for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
-      channels.delete();
-      b2.delete(); blueness.delete(); zero.delete(); max255.delete();
-      merged.get(0).delete(); merged.get(1).delete(); merged.get(2).delete();
-      merged.delete();
-    } catch (e) {
-      console.warn('蓝色过滤失败，回退到灰度: ' + e.message);
-    }
+    for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
+    channels.delete(); b2.delete(); zero.delete(); max255.delete();
   },
 
   /**
