@@ -273,7 +273,6 @@ var Extraction = {
       if (src) src.delete();
       if (gray) gray.delete();
       if (maskMat) maskMat.delete();
-      if (binary) binary.delete();
       if (blurred) blurred.delete();
       if (edges) edges.delete();
       if (kernel) kernel.delete();
