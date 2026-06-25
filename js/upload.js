@@ -7,6 +7,7 @@ var Uploader = {
   init: function() {
     var zone = document.getElementById('upload-zone');
     var input = document.getElementById('file-input');
+    if (!zone || !input) return; // 防御：DOM 元素不存在时跳过
 
     // 点击上传区触发文件选择
     zone.addEventListener('click', function() { input.click(); });
@@ -55,7 +56,13 @@ var Uploader = {
       img.onload = function() {
         Uploader.processImage(img);
       };
+      img.onerror = function() {
+        alert('图片加载失败，请检查文件是否损坏');
+      };
       img.src = e.target.result;
+    };
+    reader.onerror = function() {
+      alert('文件读取失败，请重试');
     };
     reader.readAsDataURL(file);
   },
@@ -121,11 +128,18 @@ var Uploader = {
 
   showPreview: function() {
     var canvas = document.getElementById('preview-canvas');
+    var uploadZone = document.getElementById('upload-zone');
+    var previewPanel = document.getElementById('preview-panel');
+    var previewInfo = document.getElementById('preview-info');
+    var nextBtn = document.getElementById('next-btn');
+
+    // 防御：异步加载过程中 DOM 元素可能因页面状态变化而不存在
+    if (!canvas || !uploadZone || !previewPanel) return;
+
     var img = new Image();
     img.onload = function() {
       canvas.width = AppState.image.width;
       canvas.height = AppState.image.height;
-      // 限制展示尺寸
       var maxDisplay = 800;
       if (canvas.width > maxDisplay || canvas.height > maxDisplay) {
         var s = maxDisplay / Math.max(canvas.width, canvas.height);
@@ -137,12 +151,14 @@ var Uploader = {
     };
     img.src = AppState.image.dataUrl;
 
-    document.getElementById('preview-info').textContent =
-      '分辨率: ' + AppState.image.width + '×' + AppState.image.height;
-    document.getElementById('upload-zone').classList.add('hidden');
-    document.getElementById('preview-panel').classList.remove('hidden');
+    if (previewInfo) {
+      previewInfo.textContent = '分辨率: ' + AppState.image.width + '×' + AppState.image.height;
+    }
+    uploadZone.classList.add('hidden');
+    previewPanel.classList.remove('hidden');
 
-    // 允许进入下一步
-    document.getElementById('next-btn').disabled = false;
+    if (nextBtn) {
+      nextBtn.disabled = false;
+    }
   }
 };
