@@ -101,18 +101,13 @@
       </div>
     </section>
 
-        <span id="extract-status"></span>
-      </div>
-    </section>
-
     <!-- 步骤5: 微调修正 -->
     <section id="step-5" class="step-panel">
       <div class="map-container full-map" id="edit-map-container"></div>
       <div class="edit-controls">
-        <button id="add-vertex-btn" class="btn-secondary">添加顶点</button>
-        <button id="delete-vertex-btn" class="btn-secondary">删除顶点</button>
         <button id="delete-polygon-btn" class="btn-danger">删除此多边形</button>
-        <span id="edit-hint">拖拽顶点移动，接近边界线时自动吸附</span>
+        <label class="opacity-label">底图: <input type="range" id="edit-opacity-slider" min="0" max="100" value="30"></label>
+        <span id="edit-hint">点击顶点选中（变红）→「删除顶点」| 拖拽移动 | 在地图空白处点击添加顶点</span>
       </div>
     </section>
 
