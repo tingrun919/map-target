@@ -1,4 +1,5 @@
 // js/affine.js
+"use strict";
 var Affine = {
 
   /**
