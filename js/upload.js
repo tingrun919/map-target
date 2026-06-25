@@ -127,10 +127,10 @@ var Uploader = {
   },
 
   showPreview: function() {
-    var canvas = document.getElementById('preview-canvas');
-    var uploadZone = document.getElementById('upload-zone');
-    var previewPanel = document.getElementById('preview-panel');
-    var previewInfo = document.getElementById('preview-info');
+   var canvas = document.getElementById('preview-canvas');
+   var uploadZone = document.getElementById('upload-zone');
+   var previewPanel = document.getElementById('upload-preview');
+   var previewInfo = document.getElementById('preview-info');
     var nextBtn = document.getElementById('next-btn');
 
     // 防御：异步加载过程中 DOM 元素可能因页面状态变化而不存在

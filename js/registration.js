@@ -62,10 +62,10 @@ var Registration = {
     });
 
     // 右侧：点击地图标记控制点
-    Registration.regMap.addEventListener('click', function(e) {
-      var lngLat = e.lnglat;
-      Registration.mapPoints.push({lng: lngLat.getLng(), lat: lngLat.getLat()});
-      MapModule.addMarker(Registration.regMap, lngLat.getLng(), lngLat.getLat(),
+    Registration.regMap.on('click', function(e) {
+      var ll = e.latlng;
+      Registration.mapPoints.push({lng: ll.lng, lat: ll.lat});
+      MapModule.addMarker(Registration.regMap, ll.lng, ll.lat,
         '控制点 ' + Registration.mapPoints.length);
       Registration.syncControlPoints();
     });

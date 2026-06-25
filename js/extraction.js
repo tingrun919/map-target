@@ -310,7 +310,7 @@ var Extraction = {
   showResults: function() {
     var map = AppState.mapInstance;
     for (var i = 0; i < Extraction.overlays.length; i++) {
-      map.removeOverLay(Extraction.overlays[i]);
+      map.removeLayer(Extraction.overlays[i]);
     }
     Extraction.overlays = [];
 
@@ -348,8 +348,8 @@ var Extraction = {
   onMapClick: function(e) {
     if (!Extraction.isDrawing) return;
 
-    var lng = e.lnglat.getLng();
-    var lat = e.lnglat.getLat();
+    var lng = e.latlng.lng;
+    var lat = e.latlng.lat;
 
     // 检查是否有吸附目标
     var snapped = Extraction.trySnap(lng, lat);
@@ -362,14 +362,10 @@ var Extraction = {
 
     // 绘制顶点标记
     var map = AppState.mapInstance;
-    var marker = new T.Circle(new T.LngLat(lng, lat), 5, {
-      color: '#ff6b35',
-      fillColor: '#ffffff',
-      weight: 2,
-      opacity: 1,
-      fillOpacity: 1
-    });
-    map.addOverLay(marker);
+    var marker = L.circleMarker([lat, lng], {
+      radius: 5, color: '#ff6b35', fillColor: '#ffffff',
+      weight: 2, fillOpacity: 1,
+    }).addTo(map);
     Extraction.drawMarkers.push(marker);
 
     // 更新预览线（≥2个点时显示）
@@ -460,23 +456,20 @@ var Extraction = {
 
     // 清除旧预览线
     if (Extraction.drawPolyline) {
-      map.removeOverLay(Extraction.drawPolyline);
+      map.removeLayer(Extraction.drawPolyline);
     }
 
     if (Extraction.drawPoints.length < 2) return;
 
     var points = [];
     for (var i = 0; i < Extraction.drawPoints.length; i++) {
-      points.push(new T.LngLat(Extraction.drawPoints[i][0], Extraction.drawPoints[i][1]));
+      points.push([Extraction.drawPoints[i][1], Extraction.drawPoints[i][0]]); // [lat, lng]
     }
 
-    Extraction.drawPolyline = new T.Polyline(points, {
-      color: '#ff6b35',
-      weight: 2,
-      opacity: 0.7,
-      lineStyle: 'dashed'
-    });
-    map.addOverLay(Extraction.drawPolyline);
+    Extraction.drawPolyline = L.polyline(points, {
+      color: '#ff6b35', weight: 2, opacity: 0.7,
+      dashArray: '8, 6',
+    }).addTo(map);
   },
 
   finishDrawing: function() {
@@ -527,7 +520,7 @@ var Extraction = {
 
     Extraction.clearDrawMarkers();
     if (Extraction.drawPolyline && map) {
-      map.removeOverLay(Extraction.drawPolyline);
+      map.removeLayer(Extraction.drawPolyline);
       Extraction.drawPolyline = null;
     }
 
@@ -543,7 +536,7 @@ var Extraction = {
     var map = AppState.mapInstance;
     if (!map) return;
     for (var i = 0; i < Extraction.drawMarkers.length; i++) {
-      map.removeOverLay(Extraction.drawMarkers[i]);
+      map.removeLayer(Extraction.drawMarkers[i]);
     }
     Extraction.drawMarkers = [];
   }

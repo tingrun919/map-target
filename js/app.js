@@ -118,32 +118,32 @@ var StepNavigator = {
       case 2:
         Registration.init();
         break;
-      case 3:
-        if (AppState.mapInstance) {
-          AppState.mapInstance.destroy();
-        }
-        AppState.mapInstance = MapModule.createMap('overlay-map-container');
+     case 3:
+       if (AppState.mapInstance) {
+         AppState.mapInstance.remove();
+       }
+       AppState.mapInstance = MapModule.createMap('overlay-map-container');
         Overlay.init();
         break;
-      case 4:
-        if (AppState.mapInstance) {
-          AppState.mapInstance.destroy();
-        }
-        AppState.mapInstance = MapModule.createMap('extract-map-container');
+     case 4:
+       if (AppState.mapInstance) {
+         AppState.mapInstance.remove();
+       }
+       AppState.mapInstance = MapModule.createMap('extract-map-container');
         Extraction.init();
         break;
-      case 5:
-        if (AppState.mapInstance) {
-          AppState.mapInstance.destroy();
-        }
-        AppState.mapInstance = MapModule.createMap('edit-map-container');
+     case 5:
+       if (AppState.mapInstance) {
+         AppState.mapInstance.remove();
+       }
+       AppState.mapInstance = MapModule.createMap('edit-map-container');
         Editing.init();
         break;
-      case 6:
-        if (AppState.mapInstance) {
-          AppState.mapInstance.destroy();
-        }
-        AppState.mapInstance = MapModule.createMap('export-map-container');
+     case 6:
+       if (AppState.mapInstance) {
+         AppState.mapInstance.remove();
+       }
+       AppState.mapInstance = MapModule.createMap('export-map-container');
         Exporter.init();
         break;
     }
@@ -181,17 +181,17 @@ var Overlay = {
     document.getElementById('next-btn').disabled = false;
   },
 
-  addImageOverlay: function(map, corners) {
-    var bounds = new T.LngLatBounds();
-    bounds.extend(new T.LngLat(corners[0].lng, corners[0].lat));
-    bounds.extend(new T.LngLat(corners[2].lng, corners[2].lat));
-
-    var imgOverlay = new T.ImageOverlay(AppState.image.dataUrl, bounds, {
-      opacity: 0.5
-    });
-    map.addOverLay(imgOverlay);
-    Overlay.imageOverlay = imgOverlay;
-  }
+ addImageOverlay: function(map, corners) {
+    var imgOverlay = MapModule.createImageOverlay(
+      map,
+      AppState.image.dataUrl,
+      AppState.image.width,
+      AppState.image.height,
+      corners,
+      { opacity: 0.5 }
+    );
+   Overlay.imageOverlay = imgOverlay;
+ }
 };
 
 // === 入口 ===
