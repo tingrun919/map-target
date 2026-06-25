@@ -143,32 +143,40 @@ var Extraction = {
     ctx.drawImage(img, 0, 0);
     var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-    var src, gray, binary, kernel, dilated, contours, hierarchy;
+    var src, gray, mask, binary, kernel, dilated, contours, hierarchy;
     var blurred, edges; // 仅黑色管线使用
     try {
       src = cv.matFromImageData(imageData);
 
-      // 根据目标颜色选择处理管线
       if (targetColor === 'red' || targetColor === 'blue') {
-        // === 彩色细线管线：颜色强度 → 阈值二值化 → 膨胀 → 轮廓 ===
-        gray = new cv.Mat();
+        // === 彩色管线：HSV inRange → 膨胀 → 找最大轮廓（对标 workbuddy Python 方案） ===
+        var bgr = new cv.Mat();
+        cv.cvtColor(src, bgr, cv.COLOR_RGBA2BGR);
+        var hsv = new cv.Mat();
+        cv.cvtColor(bgr, hsv, cv.COLOR_BGR2HSV);
+        bgr.delete();
 
+        var mask = new cv.Mat();
         if (targetColor === 'red') {
-          Extraction._computeRedness(src, gray);
+          // 红色在 HSV 中分两段: H 0-15 和 H 165-180
+          var mask1 = new cv.Mat();
+          var mask2 = new cv.Mat();
+          cv.inRange(hsv, [0, 80, 80, 0], [15, 255, 255, 0], mask1);
+          cv.inRange(hsv, [165, 80, 80, 0], [180, 255, 255, 0], mask2);
+          cv.bitwise_or(mask1, mask2, mask);
+          mask1.delete(); mask2.delete();
         } else {
-          Extraction._computeBlueness(src, gray);
+          // 蓝色: H 100-130
+          cv.inRange(hsv, [100, 80, 80, 0], [130, 255, 255, 0], mask);
         }
+        hsv.delete();
 
-        // 直接阈值二值化（Canny 会把细线模糊掉，改用阈值）
-        binary = new cv.Mat();
-        cv.threshold(gray, binary, threshold, 255, cv.THRESH_BINARY);
-
-        // 膨胀连接断开的细线
-        kernel = cv.Mat.ones(2, 2, cv.CV_8U);
+        // 膨胀连接断线 (kernel 3x3, 迭代 2 次，对标 Python 方案)
+        kernel = cv.Mat.ones(3, 3, cv.CV_8U);
         dilated = new cv.Mat();
-        cv.dilate(binary, dilated, kernel, new cv.Point(-1, -1), 1);
+        cv.dilate(mask, dilated, kernel, new cv.Point(-1, -1), 2);
 
-        // 查找轮廓
+        // 查找轮廓，只取最大的（边界线是最大红色区域）
         contours = new cv.MatVector();
         hierarchy = new cv.Mat();
         cv.findContours(dilated, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
@@ -197,6 +205,25 @@ var Extraction = {
       AppState.features.features = [];
       var minArea = (img.width * img.height) * 0.0005;
       var borderMargin = 5;
+
+      // 彩色管线：只取面积最大的轮廓（边界线就是最大的红色区域）
+      if (targetColor === 'red' || targetColor === 'blue') {
+        var bestIdx = -1, bestArea = 0;
+        for (var ci = 0; ci < contours.size(); ci++) {
+          var a = cv.contourArea(contours.get(ci));
+          if (a > bestArea) { bestArea = a; bestIdx = ci; }
+        }
+        if (bestIdx >= 0 && bestArea >= minArea) {
+          // 将最大轮廓移到索引 0，后面统一处理
+          var bestContour = contours.get(bestIdx);
+          var single = new cv.MatVector();
+          single.push_back(bestContour);
+          contours.delete();
+          contours = single;
+        } else {
+          contours.delete(); contours = new cv.MatVector();
+        }
+      }
 
       for (var i = 0; i < contours.size(); i++) {
         var contour = contours.get(i);
@@ -241,6 +268,7 @@ var Extraction = {
     } finally {
       if (src) src.delete();
       if (gray) gray.delete();
+      if (mask) mask.delete();
       if (binary) binary.delete();
       if (blurred) blurred.delete();
       if (edges) edges.delete();
@@ -261,59 +289,6 @@ var Extraction = {
     }
   },
 
-  /**
-   * 计算红色强度灰度图: 2*R - G - B
-   * CV_16SC1 运算防溢出, convertTo(CV_8UC1) 自动饱和到 0-255
-   */
-  _computeRedness: function(src, dst) {
-    var channels = new cv.MatVector();
-    cv.split(src, channels);
-    var r = channels.get(0);
-    var g = channels.get(1);
-    var b = channels.get(2);
-
-    // 转 CV_16SC1 防溢出
-    var r16 = new cv.Mat(); r.convertTo(r16, cv.CV_16SC1);
-    var g16 = new cv.Mat(); g.convertTo(g16, cv.CV_16SC1);
-    var b16 = new cv.Mat(); b.convertTo(b16, cv.CV_16SC1);
-
-    // redness16 = R + R - G - B
-    cv.add(r16, r16, r16);
-    cv.subtract(r16, g16, r16);
-    cv.subtract(r16, b16, r16);
-
-    // convertTo CV_8UC1 自动饱和: <0→0, >255→255
-    r16.convertTo(dst, cv.CV_8UC1);
-
-    for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
-    channels.delete();
-    r16.delete(); g16.delete(); b16.delete();
-  },
-
-  /**
-   * 计算蓝色强度灰度图: 2*B - R - G
-   */
-  _computeBlueness: function(src, dst) {
-    var channels = new cv.MatVector();
-    cv.split(src, channels);
-    var r = channels.get(0);
-    var g = channels.get(1);
-    var b = channels.get(2);
-
-    var r16 = new cv.Mat(); r.convertTo(r16, cv.CV_16SC1);
-    var g16 = new cv.Mat(); g.convertTo(g16, cv.CV_16SC1);
-    var b16 = new cv.Mat(); b.convertTo(b16, cv.CV_16SC1);
-
-    cv.add(b16, b16, b16);
-    cv.subtract(b16, r16, b16);
-    cv.subtract(b16, g16, b16);
-
-    b16.convertTo(dst, cv.CV_8UC1);
-
-    for (var i = 0; i < channels.size(); i++) channels.get(i).delete();
-    channels.delete();
-    r16.delete(); g16.delete(); b16.delete();
-  },
 
   /**
    * 检查轮廓是否触碰图片边框
