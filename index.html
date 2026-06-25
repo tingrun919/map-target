@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>地图AI辅助标注工具</title>
+  <link rel="stylesheet" href="css/style.css">
+  <!-- 天地图 JS API -->
+  <script src="https://api.tianditu.gov.cn/api?v=4.0&tk=YOUR_KEY_HERE" type="text/javascript"></script>
+</head>
+<body>
+  <!-- 顶部步骤指示器 -->
+  <header class="toolbar">
+    <div class="steps" id="step-indicator">
+      <div class="step active" data-step="1">① 上传图片</div>
+      <div class="step" data-step="2">② 控制点配准</div>
+      <div class="step" data-step="3">③ 叠图确认</div>
+      <div class="step" data-step="4">④ 提取边界</div>
+      <div class="step" data-step="5">⑤ 微调修正</div>
+      <div class="step" data-step="6">⑥ 导出</div>
+    </div>
+  </header>
+
+  <!-- 主工作区 -->
+  <main id="workspace">
+    <!-- 步骤1: 上传区 -->
+    <section id="step-1" class="step-panel active">
+      <div class="upload-zone" id="upload-zone">
+        <div class="upload-hint">拖拽图片到此处，或点击选择文件</div>
+        <input type="file" id="file-input" accept="image/png,image/jpeg,image/jpg,.pdf" hidden>
+        <p class="upload-formats">支持 PNG / JPG / PDF</p>
+      </div>
+      <div class="preview-panel hidden" id="upload-preview">
+        <canvas id="preview-canvas"></canvas>
+        <p id="preview-info"></p>
+      </div>
+    </section>
+
+    <!-- 步骤2: 控制点配准 -->
+    <section id="step-2" class="step-panel">
+      <div class="split-view">
+        <div class="split-left">
+          <div class="panel-header">📷 扫描图纸（点击标记控制点）</div>
+          <div class="image-container" id="reg-image-container">
+            <canvas id="reg-image-canvas"></canvas>
+          </div>
+          <div class="point-list" id="image-points"></div>
+        </div>
+        <div class="split-right">
+          <div class="panel-header">🗺️ 天地图（点击对应位置标记）</div>
+          <div class="map-container" id="reg-map-container"></div>
+          <div class="point-list" id="map-points"></div>
+        </div>
+      </div>
+      <div class="step-hint">至少标记 2 对控制点，建议 3 对以提高精度</div>
+    </section>
+
+    <!-- 步骤3: 叠图确认 -->
+    <section id="step-3" class="step-panel">
+      <div class="map-container full-map" id="overlay-map-container"></div>
+      <div class="overlay-controls">
+        <label>透明度: <input type="range" id="opacity-slider" min="0" max="100" value="50"></label>
+      </div>
+    </section>
+
+    <!-- 步骤4: 提取边界 -->
+    <section id="step-4" class="step-panel">
+      <div class="map-container full-map" id="extract-map-container"></div>
+      <div class="extract-controls">
+        <button id="extract-btn" class="btn-primary">提取边界</button>
+        <label>Canny 阈值: <input type="range" id="canny-slider" min="10" max="200" value="80"></label>
+        <span id="extract-status"></span>
+      </div>
+    </section>
+
+    <!-- 步骤5: 微调修正 -->
+    <section id="step-5" class="step-panel">
+      <div class="map-container full-map" id="edit-map-container"></div>
+      <div class="edit-controls">
+        <button id="add-vertex-btn" class="btn-secondary">添加顶点</button>
+        <button id="delete-vertex-btn" class="btn-secondary">删除顶点</button>
+        <button id="delete-polygon-btn" class="btn-danger">删除此多边形</button>
+        <span id="edit-hint">拖拽顶点移动，接近边界线时自动吸附</span>
+      </div>
+    </section>
+
+    <!-- 步骤6: 导出 -->
+    <section id="step-6" class="step-panel">
+      <div class="map-container half-map" id="export-map-container"></div>
+      <div class="export-panel">
+        <h3>导出设置</h3>
+        <label>要素名称: <input type="text" id="export-name" placeholder="如：园区安全控制线"></label>
+        <div class="export-summary" id="export-summary"></div>
+        <button id="export-btn" class="btn-primary">下载 GeoJSON</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 底部导航栏 -->
+  <footer class="nav-bar">
+    <button id="prev-btn" class="btn-secondary" disabled>上一步</button>
+    <span id="step-label">步骤 1/6</span>
+    <button id="next-btn" class="btn-primary" disabled>下一步</button>
+  </footer>
+
+  <!-- 第三方库 -->
+  <script src="https://cdn.jsdelivr.net/npm/opencv.js@1.2.1/opencv.js" type="text/javascript"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" type="text/javascript"></script>
+
+  <!-- 应用脚本 -->
+  <script src="js/affine.js"></script>
+  <script src="js/upload.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/registration.js"></script>
+  <script src="js/extraction.js"></script>
+  <script src="js/editing.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

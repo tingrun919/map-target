@@ -1,0 +1,78 @@
+/* === 基础重置 === */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: #f0f2f5; color: #333; height: 100vh; display: flex; flex-direction: column;
+}
+
+/* === 顶部步骤指示器 === */
+.toolbar { background: #fff; border-bottom: 1px solid #e0e0e0; padding: 12px 24px; }
+.steps { display: flex; gap: 0; max-width: 900px; margin: 0 auto; }
+.step {
+  flex: 1; text-align: center; padding: 8px 12px; font-size: 13px;
+  color: #999; border-bottom: 3px solid transparent; transition: all 0.2s;
+}
+.step.active { color: #1a73e8; border-bottom-color: #1a73e8; font-weight: 600; }
+.step.done { color: #34a853; }
+
+/* === 主工作区 === */
+#workspace { flex: 1; overflow: hidden; position: relative; }
+.step-panel { display: none; position: absolute; inset: 0; }
+.step-panel.active { display: flex; }
+
+/* === 上传区 === */
+.upload-zone {
+  margin: auto; width: 500px; height: 300px; border: 2px dashed #ccc;
+  border-radius: 12px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; cursor: pointer; transition: border-color 0.2s;
+}
+.upload-zone:hover, .upload-zone.drag-over { border-color: #1a73e8; background: #f8f9ff; }
+.upload-hint { font-size: 18px; color: #666; margin-bottom: 8px; }
+.upload-formats { font-size: 13px; color: #999; }
+.preview-panel { margin: auto; text-align: center; }
+.preview-panel canvas { max-width: 80vw; max-height: 60vh; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); }
+
+/* === 左右分栏 === */
+.split-view { display: flex; width: 100%; height: 100%; }
+.split-left, .split-right { flex: 1; display: flex; flex-direction: column; border: 1px solid #e0e0e0; }
+.split-left { border-right: none; }
+.panel-header { padding: 8px 12px; background: #fafafa; font-weight: 600; font-size: 14px; border-bottom: 1px solid #e0e0e0; }
+.image-container, .map-container { flex: 1; position: relative; overflow: hidden; }
+.image-container canvas { width: 100%; height: 100%; object-fit: contain; }
+.map-container { min-height: 300px; }
+.full-map { width: 100%; height: 100%; }
+.half-map { width: 60%; height: 100%; }
+
+/* === 控制点列表 === */
+.point-list { padding: 8px 12px; font-size: 12px; max-height: 80px; overflow-y: auto; background: #fafafa; border-top: 1px solid #e0e0e0; }
+.step-hint { padding: 10px; text-align: center; color: #666; font-size: 13px; background: #fffbe6; border-top: 1px solid #ffe58f; }
+
+/* === 控件栏 === */
+.overlay-controls, .extract-controls, .edit-controls {
+  position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  background: #fff; padding: 10px 20px; border-radius: 8px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.15); display: flex; gap: 12px; align-items: center; z-index: 100;
+}
+
+/* === 导出面板 === */
+.export-panel {
+  flex: 1; padding: 24px; display: flex; flex-direction: column; gap: 16px; max-width: 400px;
+}
+.export-summary { font-size: 13px; color: #666; background: #f5f5f5; padding: 12px; border-radius: 8px; }
+
+/* === 底部导航 === */
+.nav-bar {
+  background: #fff; border-top: 1px solid #e0e0e0; padding: 12px 24px;
+  display: flex; justify-content: space-between; align-items: center;
+}
+.nav-bar button { padding: 8px 24px; border-radius: 6px; font-size: 14px; cursor: pointer; border: none; }
+.nav-bar button:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: #1a73e8; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #1557b0; }
+.btn-secondary { background: #e8eaed; color: #333; }
+.btn-secondary:hover:not(:disabled) { background: #d2d4d7; }
+.btn-danger { background: #ea4335; color: #fff; }
+.btn-danger:hover:not(:disabled) { background: #c5221f; }
+
+/* === 工具类 === */
+.hidden { display: none !important; }
