@@ -116,13 +116,19 @@ var Editing = {
       if (!geom || geom.type !== 'Polygon') continue;
 
       var coords = geom.coordinates[0];
+      // 去掉 GeoJSON 的闭合重复点（Leaflet 会自动闭合）
+      if (coords.length > 1 &&
+          coords[0][0] === coords[coords.length-1][0] &&
+          coords[0][1] === coords[coords.length-1][1]) {
+        coords = coords.slice(0, -1);
+      }
       var latlngs = [];
       for (var j = 0; j < coords.length; j++) {
         latlngs.push([coords[j][1], coords[j][0]]);
       }
 
       var polygon = L.polygon(latlngs, {
-        color: '#1a73e8', weight: 2, fillColor: '#1a73e8', fillOpacity: 0.15,
+        color: '#1a73e8', weight: 2, fillColor: '#1a73e8', fillOpacity: 0.25,
       });
       drawnItems.addLayer(polygon);
       polygon._featureIndex = i;
@@ -150,9 +156,10 @@ var Editing = {
       for (var j = 0; j < latlngs.length; j++) {
         coords.push([latlngs[j].lng, latlngs[j].lat]);
       }
-      // 确保闭合
-      if (coords[0][0] !== coords[coords.length-1][0] ||
-          coords[0][1] !== coords[coords.length-1][1]) {
+      // 确保闭合（GeoJSON RFC 7946 要求首尾坐标相同）
+      if (coords.length > 0 &&
+          (coords[0][0] !== coords[coords.length-1][0] ||
+           coords[0][1] !== coords[coords.length-1][1])) {
         coords.push([coords[0][0], coords[0][1]]);
       }
 
